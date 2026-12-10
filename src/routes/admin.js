@@ -272,6 +272,82 @@ router.get('/customers/names', anyAuth, async (req, res, next) => {
   } catch (e) { next(e); }
 });
 
+/* Xaridorlarni Excel'ga yuklab olish — hozirgi filtr (q, debt, from, to, sort) bo'yicha */
+router.get('/customers/export.xlsx', adminOnly, async (req, res, next) => {
+  try {
+    const params = [];
+    const s = searchSql(req.query.q, params, 'c');
+    const debtOnly = req.query.debt === '1' ? ' AND c.debt_uzs > 0' : '';
+    const order = req.query.sort === 'debt' ? 'c.debt_uzs DESC'
+      : req.query.sort === 'spent' ? 'total_spent DESC'
+      : req.query.sort === 'name' ? 'lower(c.name) ASC'
+      : req.query.sort === 'name_desc' ? 'lower(c.name) DESC'
+      : req.query.sort === 'new' ? 'c.created_at DESC'
+      : req.query.sort === 'old' ? 'c.created_at ASC'
+      : 'max(v.created_at) DESC NULLS LAST';
+    const re = /^\d{4}-\d{2}-\d{2}$/;
+    const dateConds = [];
+    if (re.test(req.query.from || '')) { params.push(req.query.from); dateConds.push(`(v2.created_at AT TIME ZONE '${TZ}')::date >= $${params.length}::date`); }
+    if (re.test(req.query.to || '')) { params.push(req.query.to); dateConds.push(`(v2.created_at AT TIME ZONE '${TZ}')::date <= $${params.length}::date`); }
+    const dateCond = dateConds.length
+      ? ` AND EXISTS (SELECT 1 FROM sales v2 WHERE v2.customer_id = c.id AND v2.is_cancelled = false AND ${dateConds.join(' AND ')})`
+      : '';
+    const { rows } = await q(`
+      SELECT c.id, c.name, c.phone, c.debt_uzs, s.name AS first_seller,
+        to_char((c.created_at AT TIME ZONE '${TZ}'), 'YYYY-MM-DD') AS first_seen,
+        count(v.id) FILTER (WHERE v.is_cancelled = false) AS visits,
+        coalesce(sum(v.total_uzs) FILTER (WHERE v.is_cancelled = false), 0) AS total_spent,
+        to_char(max(v.created_at) AT TIME ZONE '${TZ}', 'YYYY-MM-DD HH24:MI') AS last_visit
+      FROM customers c
+      LEFT JOIN sellers s ON s.id = c.first_seller_id
+      LEFT JOIN sales v ON v.customer_id = c.id
+      WHERE ${s.where}${debtOnly}${dateCond}
+      GROUP BY c.id, c.name, c.phone, c.debt_uzs, s.name, c.created_at
+      ORDER BY ${s.rank ? s.rank + ', ' : ''}${order}
+      LIMIT 10000`, params);
+    const st = await getSettings();
+    const rate = Number(st.usd_rate) || 0;
+    const month = new Date().toLocaleDateString('sv-SE', { timeZone: TZ }).slice(0, 7);
+
+    const wb = new ExcelJS.Workbook();
+    const ws = wb.addWorksheet('Xaridorlar');
+    ws.columns = [
+      { header: '№', key: 'no', width: 6 },
+      { header: 'Ism', key: 'name', width: 28 },
+      { header: 'Telefon', key: 'phone', width: 16 },
+      { header: "Qarz (so'm)", key: 'debt', width: 16 },
+      { header: 'Qarz ($)', key: 'debt_usd', width: 12 },
+      { header: 'Savdolar', key: 'visits', width: 10 },
+      { header: "Jami xarid (so'm)", key: 'spent', width: 18 },
+      { header: 'Oxirgi savdo', key: 'last', width: 17 },
+      { header: 'Birinchi sotuvchi', key: 'seller', width: 18 },
+      { header: "Ro'yxatga olingan", key: 'first', width: 17 },
+      { header: 'Holati', key: 'status', width: 10 }
+    ];
+    rows.forEach((r, i) => ws.addRow({
+      no: i + 1, name: r.name, phone: r.phone || '',
+      debt: Number(r.debt_uzs),
+      debt_usd: rate > 0 && Number(r.debt_uzs) > 0 ? Math.round(Number(r.debt_uzs) / rate * 100) / 100 : '',
+      visits: Number(r.visits), spent: Number(r.total_spent),
+      last: r.last_visit || '', seller: r.first_seller || '', first: r.first_seen || '',
+      status: Number(r.debt_uzs) > 0 ? 'Qarzdor' : 'Toza'
+    }));
+    ws.getRow(1).font = { bold: true };
+    ws.views = [{ state: 'frozen', ySplit: 1 }];
+    ws.eachRow((row, n) => { if (n > 1) { row.getCell(4).numFmt = '#,##0'; row.getCell(7).numFmt = '#,##0'; row.getCell(5).numFmt = '#,##0.00'; } });
+    // Yakuniy qator: jami qarz
+    const totalDebt = rows.reduce((a, r) => a + Number(r.debt_uzs || 0), 0);
+    ws.addRow({});
+    ws.addRow({ name: 'Jami: ' + rows.length + ' ta xaridor', debt: totalDebt, debt_usd: rate > 0 ? Math.round(totalDebt / rate * 100) / 100 : '' });
+    ws.lastRow.font = { bold: true };
+
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Disposition', 'attachment; filename="xaridorlar-' + month + '.xlsx"');
+    await wb.xlsx.write(res);
+    res.end();
+  } catch (e) { next(e); }
+});
+
 /* Sotuvchi uchun xaridorlar ro'yxati — "Eski mijoz" tugmasi shundan tanlaydi.
    Qidiruv serverda bajariladi (ism yoki telefon), shuning uchun mijozlar ko'p bo'lsa ham hammasi topiladi. */
 router.get('/customers/list', anyAuth, async (req, res, next) => {

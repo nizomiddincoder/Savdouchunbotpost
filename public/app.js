@@ -2039,7 +2039,8 @@ async function renderCustomersTab(el) {
   const DPRESETS = [['all', 'Butun davr'], ['today', 'Bugun'], ['7', '7 kun'], ['month', 'Bu oy'], ['range', 'Oraliq']];
   el.innerHTML =
     pageHead('Xaridorlar', 'Ism (lotin yoki kirill) yoki telefon raqami bo\'yicha tez qidiring',
-      '<button class="btn ghost" id="btnDup">' + icon('users', 's') + 'Dublikatlar') +
+      '<button class="btn ghost" id="btnCustXls">' + icon('sheet', 's') + 'Excel</button>' +
+      '<button class="btn ghost" id="btnDup">' + icon('users', 's') + 'Dublikatlar</button>') +
     '<div class="mini-stats" id="cStats"></div>' +
     '<div class="toolbar">' +
     '<div class="search-box">' + icon('search') + '<input class="search" id="cQ" placeholder="Masalan: Ali, Алишер yoki 90 123..." autocomplete="off" value="' + esc(CUST_FILTER.q) + '"><kbd>/</kbd></div>' +
@@ -2125,6 +2126,16 @@ async function renderCustomersTab(el) {
   $('cFrom').onchange = e => { CUST_FILTER.from = e.target.value; if (CUST_FILTER.period === 'range') load(); };
   $('cTo').onchange = e => { CUST_FILTER.to = e.target.value; if (CUST_FILTER.period === 'range') load(); };
   $('btnDup').onclick = () => openDuplicates(load);
+  $('btnCustXls').onclick = () => {
+    const p = new URLSearchParams();
+    if (CUST_FILTER.q) p.set('q', CUST_FILTER.q);
+    if (CUST_FILTER.debt) p.set('debt', '1');
+    p.set('sort', CUST_FILTER.sort);
+    const rng = custRange();
+    if (rng.from) p.set('from', rng.from);
+    if (rng.to) p.set('to', rng.to);
+    downloadFile('/customers/export.xlsx?' + p.toString(), 'xaridorlar.xlsx');
+  };
   $('cTable').onclick = e => {
     const h = e.target.closest('[data-hist]');
     if (h) openCustomerHistory(+h.dataset.hist, load);
