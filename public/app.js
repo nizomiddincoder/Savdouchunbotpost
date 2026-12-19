@@ -1262,7 +1262,7 @@ async function renderAdmin(tab) {
 }
 // Yon menyu tartibi: Boshqaruv, Leadlar, Sotuv, Savdolar, Xomashyo, Mahsulotlar, qolganlari o'z tartibida. Sozlamalar — pastda (kun/tun tugmasi oldida)
 function navTabs() {
-  const first = ['dash', 'leads', 'pos', 'sales', 'materials', 'products'];
+  const first = ['dash', 'leads', 'pos', 'expenses', 'sales', 'materials', 'products'];
   const rest = ADMIN_TABS.filter(t => !first.includes(t[0]) && t[0] !== 'settings');
   return first.map(k => ADMIN_TABS.find(t => t[0] === k)).filter(Boolean).concat(rest);
 }
