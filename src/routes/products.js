@@ -57,7 +57,7 @@ async function checkDup(name, excludeId) {
 }
 
 // Sotuvchi ham, admin ham yangi mahsulot qo'shadi
-router.post('/', anyAuth, async (req, res, next) => {
+router.post('/', adminOnly, async (req, res, next) => {
   try {
     const { name, price, currency, image, image_mime } = req.body;
     const clean = String(name || '').trim().replace(/\s+/g, ' ');

@@ -546,7 +546,7 @@ async function renderSeller() {
     '<div><div class="shop-name">' + esc(d.shop_name) + '</div><div class="muted sm">' + esc(ME.name) + '</div></div>' +
     '<div class="tb-right">' +
     '<button class="icon-btn" id="btnRefresh" title="Yangilash" aria-label="Yangilash">' + icon('refresh') + '</button>' +
-    '<button class="icon-btn" id="btnAddP" title="Mahsulot qo\'shish" aria-label="Mahsulot qo\'shish">' + icon('plus') + '</button>' +
+    '' +
     '<button class="icon-btn" id="btnKab" title="Kabinetim" aria-label="Kabinetim">' + icon('chart') + '</button>' +
     scriptBtnHtml() + themeBtnHtml() +
     '<button class="icon-btn danger" id="btnLogout" title="Chiqish" aria-label="Chiqish">' + icon('logout') + '</button>' +
@@ -560,7 +560,6 @@ async function renderSeller() {
   renderGrid('');
   $('search').oninput = e => renderGrid(e.target.value);
   $('btnRefresh').onclick = () => renderSeller();
-  $('btnAddP').onclick = () => openAddProduct(null);
   $('btnKab').onclick = () => renderKabinet();
   $('btnLogout').onclick = confirmLogout;
   $('grid').onclick = e => { const c = e.target.closest('.card'); if (c) addToCart(+c.dataset.id); };
