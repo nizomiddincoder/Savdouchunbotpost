@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Davomat</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+  :root { --c: #2563EB; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body { margin: 0; min-height: 100vh; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: #0B1220; color: #E5ECFF; display: flex; align-items: center; justify-content: center; padding: 18px; }
+  .card { width: 100%; max-width: 380px; background: #111B2E; border: 1px solid #1F2C47; border-radius: 22px; padding: 22px 20px 20px; text-align: center; }
+  .shop { font-size: 14px; color: #8EA0C4; margin-bottom: 12px; font-weight: 600; }
+  .badge { background: var(--c); color: #fff; border-radius: 14px; padding: 14px 10px; margin-bottom: 18px; }
+  .badge b { display: block; font-size: 34px; letter-spacing: .05em; }
+  .badge span { font-size: 15px; opacity: .92; }
+  label { display: block; font-size: 14px; color: #8EA0C4; margin-bottom: 8px; }
+  input { width: 100%; text-align: center; font-size: 34px; letter-spacing: .5em; padding: 12px 0 12px .5em; border-radius: 14px; border: 2px solid #26365A; background: #0B1424; color: #fff; outline: none; }
+  input:focus { border-color: var(--c); }
+  button { width: 100%; margin-top: 14px; padding: 15px; font-size: 17px; font-weight: 700; border: 0; border-radius: 14px; background: var(--c); color: #fff; cursor: pointer; }
+  button.ghost { background: transparent; border: 1px solid #26365A; color: #9FB2D9; font-weight: 600; font-size: 14px; padding: 11px; }
+  button:disabled { opacity: .6; }
+  .err { color: #FCA5A5; background: rgba(239, 68, 68, .12); border-radius: 10px; padding: 9px 10px; margin-top: 12px; font-size: 14px; display: none; }
+  .ico { width: 84px; height: 84px; border-radius: 50%; margin: 6px auto 14px; display: flex; align-items: center; justify-content: center; font-size: 44px; color: #fff; }
+  .name { font-size: 22px; font-weight: 800; }
+  .time { font-size: 38px; font-weight: 800; margin: 6px 0; }
+  .txt { color: #B6C4E2; font-size: 15px; line-height: 1.45; }
+  .hint { color: #8EA0C4; font-size: 14px; line-height: 1.5; margin: 6px 0 4px; }
+  .hide { display: none !important; }
+</style>
+</head>
+<body>
+<div class="card" id="card">
+  <div class="shop" id="shop">Davomat</div>
+
+  <!-- Skaner (Telegram bot ichida) / ko'rsatma -->
+  <div id="vScan" class="hide">
+    <div class="ico" style="background:#2563EB">&#128247;</div>
+    <div class="hint" id="scanHint">Ish joyidagi QR kodni skanerlang</div>
+    <button id="btnScan">QR kodni skanerlash</button>
+  </div>
+
+  <!-- Tasdiqlash -->
+  <div id="vConfirm" class="hide">
+    <div class="badge" id="badge"><b id="bTitle"></b><span id="bSub"></span></div>
+    <div id="pinBox">
+      <label for="pin">PIN kodingizni kiriting</label>
+      <input id="pin" type="password" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="••••">
+    </div>
+    <div class="hint hide" id="tgHint"></div>
+    <button id="btnGo">Tasdiqlash</button>
+    <button class="ghost hide" id="btnPinToo">PIN kod bilan kirish</button>
+    <div class="err" id="err"></div>
+  </div>
+
+  <!-- Natija -->
+  <div id="vDone" class="hide">
+    <div class="ico" id="dIco"></div>
+    <div class="name" id="dName"></div>
+    <div class="time" id="dTime"></div>
+    <div class="txt" id="dTxt"></div>
+    <button id="btnAgain" class="ghost hide">Orqaga</button>
+  </div>
+</div>
+
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var tg = window.Telegram && window.Telegram.WebApp;
+  var initData = tg && tg.initData ? tg.initData : '';
+  if (tg) { try { tg.ready(); tg.expand(); } catch (e) {} }
+  var params = new URLSearchParams(location.search);
+  var T = params.get('t') || '', A = params.get('a') === 'out' ? 'out' : 'in';
+  var usePin = !initData;
+
+  function show(id) { ['vScan', 'vConfirm', 'vDone'].forEach(function (x) { $(x).classList.toggle('hide', x !== id); }); }
+  function setKind() {
+    var out = A === 'out';
+    document.documentElement.style.setProperty('--c', out ? '#DC2626' : '#16A34A');
+    $('bTitle').textContent = out ? 'CHIQISH' : 'KIRISH';
+    $('bSub').textContent = out ? 'Ishdan ketdim' : 'Ishga keldim';
+  }
+  function showConfirm() {
+    setKind(); show('vConfirm');
+    $('pinBox').classList.toggle('hide', !usePin);
+    $('btnPinToo').classList.toggle('hide', usePin || !initData);
+    $('tgHint').classList.toggle('hide', usePin);
+    $('tgHint').textContent = 'Telegram hisobingiz orqali aniqlanasiz. Tasdiqlash tugmasini bosing.';
+    if (usePin) setTimeout(function () { $('pin').focus(); }, 100);
+  }
+  function fail(m) { var e = $('err'); e.textContent = m; e.style.display = 'block'; }
+  function done(ok, r) {
+    show('vDone');
+    document.documentElement.style.setProperty('--c', ok ? (r.action === 'out' ? '#2563EB' : '#16A34A') : '#F59E0B');
+    $('dIco').style.background = ok ? (r.action === 'out' ? '#2563EB' : '#16A34A') : '#F59E0B';
+    $('dIco').innerHTML = ok ? '&#10003;' : '!';
+    $('dName').textContent = r.name || '';
+    $('dTime').textContent = r.time || '';
+    $('dTxt').textContent = r.text || '';
+    $('btnAgain').classList.toggle('hide', ok);
+  }
+  async function send() {
+    $('err').style.display = 'none';
+    var body = { token: T, action: A };
+    if (usePin) { body.pin = $('pin').value.trim(); if (!/^\d{4}$/.test(body.pin)) return fail('PIN kod 4 ta raqamdan iborat'); }
+    else body.initData = initData;
+    $('btnGo').disabled = true;
+    try {
+      var r = await fetch('/api/public-att/scan', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      var j = await r.json();
+      if (!r.ok) throw new Error(j.error || 'Xato');
+      done(!!j.ok, j);
+    } catch (e) { fail(e.message); $('pin').value = ''; }
+    $('btnGo').disabled = false;
+  }
+  $('btnGo').onclick = send;
+  $('pin').onkeydown = function (e) { if (e.key === 'Enter') send(); };
+  $('pin').oninput = function () { this.value = this.value.replace(/\D/g, '').slice(0, 4); if (this.value.length === 4) send(); };
+  $('btnPinToo').onclick = function () { usePin = true; showConfirm(); };
+  $('btnAgain').onclick = function () { if (T) showConfirm(); else show('vScan'); };
+
+  // Telegram ichida QR skaner
+  function scanFlow() {
+    show('vScan');
+    $('scanHint').textContent = 'Kirish yoki Chiqish QR kodini skanerlang';
+    var go = function () {
+      tg.showScanQrPopup({ text: 'Ish joyidagi QR kodni ko\'rsating' }, function (data) {
+        try {
+          var u = new URL(data); var t = u.searchParams.get('t'), a = u.searchParams.get('a');
+          if (!t || !a) { return true; }
+          T = t; A = a === 'out' ? 'out' : 'in';
+          tg.closeScanQrPopup(); showConfirm(); return true;
+        } catch (e) { return false; }
+      });
+    };
+    $('btnScan').onclick = go; setTimeout(go, 300);
+  }
+
+  fetch('/api/public-att/info?t=' + encodeURIComponent(T)).then(function (r) { return r.json(); }).then(function (i) {
+    $('shop').textContent = i.shop || 'Davomat';
+    if (T) {
+      if (!i.valid) { show('vDone'); $('dIco').style.background = '#DC2626'; $('dIco').innerHTML = '!'; $('dName').textContent = 'QR kod eskirgan'; $('dTxt').textContent = 'Rahbaringizdan yangi QR kodni so\'rang.'; return; }
+      showConfirm();
+    } else if (tg && tg.showScanQrPopup && initData) scanFlow();
+    else { show('vScan'); $('btnScan').classList.add('hide'); $('scanHint').textContent = 'Ish joyidagi QR kodni telefon kamerasi bilan skanerlang.'; }
+  }).catch(function () { show('vDone'); $('dName').textContent = 'Ulanib bo\'lmadi'; $('dTxt').textContent = 'Internetni tekshirib qayta urinib ko\'ring.'; });
+})();
+</script>
+</body>
+</html>

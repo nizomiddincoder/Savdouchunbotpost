@@ -148,6 +148,23 @@ async function ensureCustomer(from, chatId) {
   throw new Error('Xaridor yaratib bo\'lmadi');
 }
 
+/* ===== Xodim uchun «Davomat» tugmasi (pastki klaviatura) ===== */
+const EMP_KB = { keyboard: [[{ text: '📷 Davomat' }]], resize_keyboard: true, is_persistent: true };
+const sendEmpKeyboard = chatId => tg('sendMessage', { chat_id: chatId, text: 'Ishga kelganda va ketganda pastdagi «📷 Davomat» tugmasini bosib, ish joyidagi QR kodni skanerlang 👇', reply_markup: EMP_KB });
+
+async function sendAttendanceScan(m) {
+  const chatId = m.chat.id;
+  const emp = (await q('SELECT id, name, is_active FROM sellers WHERE tg_chat_id = $1 AND is_system = false', [String(chatId)])).rows[0];
+  if (!emp) return tg('sendMessage', { chat_id: chatId, text: '❌ Siz xodim sifatida ulanmagansiz. Rahbaringiz bergan xodim havolasini bosing.' });
+  if (!emp.is_active) return tg('sendMessage', { chat_id: chatId, text: '❌ Hisobingiz o\'chirilgan.' });
+  const base = String(process.env.APP_URL || '').replace(/\/+$/, '');
+  if (/^https:/.test(base)) {
+    return tg('sendMessage', { chat_id: chatId, text: '📷 QR kodni skanerlash uchun tugmani bosing, so\'ng kamerani ish joyidagi «KIRISH» yoki «CHIQISH» QR kodiga qarating.',
+      reply_markup: { inline_keyboard: [[{ text: '📷 QR kodni skanerlash', web_app: { url: base + '/davomat?scan=1' } }]] } });
+  }
+  return tg('sendMessage', { chat_id: chatId, text: 'ℹ️ Skaner internetdagi (https) manzilda ishlaydi. Hozircha ish joyidagi QR kodni telefon kamerasi bilan skanerlang.' });
+}
+
 async function handleStart(m, payload) {
   const chatId = m.chat.id;
 
@@ -157,8 +174,8 @@ async function handleStart(m, payload) {
     if (!s) return tg('sendMessage', { chat_id: chatId, text: '❌ Havola yaroqsiz yoki eskirgan. Rahbaringizdan yangisini so\'rang.' });
     await q('UPDATE sellers SET tg_chat_id = $1 WHERE id = $2', [String(chatId), s.id]);
     return sendPortal(chatId,
-      `✅ ${s.name}, siz xodim sifatida ulandingiz!\n\nIshga kelganda va ketganda ish joyidagi QR kodni telefon kamerasi bilan skanerlang — davomatingiz avtomatik belgilanadi.`,
-      await sign({ role: 'seller', id: s.id, name: s.name }), '💼 Mening oyligim');
+      `✅ ${s.name}, siz xodim sifatida ulandingiz!\n\nIshga kelganda va ketganda ish joyidagi QR kodni skanerlang (telefon kamerasi yoki pastdagi «📷 Davomat» tugmasi) — davomatingiz belgilanadi.`,
+      await sign({ role: 'seller', id: s.id, name: s.name }), '💼 Mening oyligim').then(() => sendEmpKeyboard(chatId));
   }
 
   // Diler havolasi: d_<token>
@@ -201,7 +218,7 @@ async function handleStart(m, payload) {
   const emp = (await q('SELECT id, name FROM sellers WHERE tg_chat_id = $1 AND is_system = false', [String(chatId)])).rows[0];
   if (emp) {
     return sendPortal(chatId, `Assalomu alaykum, ${emp.name}! Oyligingizni ko'rish uchun tugmani bosing 👇`,
-      await sign({ role: 'seller', id: emp.id, name: emp.name }), '💼 Mening oyligim');
+      await sign({ role: 'seller', id: emp.id, name: emp.name }), '💼 Mening oyligim').then(() => sendEmpKeyboard(chatId));
   }
   const dl = (await q('SELECT id, name FROM dealers WHERE tg_chat_id = $1 AND is_deleted = false', [String(chatId)])).rows[0];
   if (dl) {
@@ -255,6 +272,7 @@ async function handleMessage(m) {
     await q('UPDATE settings SET admin_tg_chat_id = $1 WHERE id = 1', [String(m.chat.id)]);
     return tg('sendMessage', { chat_id: m.chat.id, text: '✅ Bu chat endi egasi chati: kirim, savdo va xodim xabarlari shu yerga keladi.' });
   }
+  if (/^(📷\s*)?davomat$/i.test(text)) return sendAttendanceScan(m);
   if (text.startsWith('/start')) return handleStart(m, text.split(/\s+/)[1] || '');
   // Boshqa har qanday xabar — o'z sahifasi tugmasini qaytaramiz
   return handleStart(m, '');

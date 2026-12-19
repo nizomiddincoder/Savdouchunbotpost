@@ -52,7 +52,6 @@ async function buildQrPdf({ title, subtitle, shop, url, botName, color, steps })
 
   // Qo'llanma
   steps.forEach((s, i) => center((i + 1) + '. ' + s, 215 - i * 24, 15, false, '0.15 0.15 0.15'));
-  if (botName) center('Bot: @' + botName, 120, 18, true, hex(color).replace(/ /g, ' '));
   center('Faqat o\'zingiz uchun skanerlang', 85, 11, false, '0.5 0.5 0.5');
 
   const stream = o.join('\n');

@@ -29,6 +29,12 @@ const tgLink = prefix => {
 const PREVIEW_BOT = 'davomat_bot';
 const tgLinkPreview = prefix => tgLink(prefix) || `https://t.me/${PREVIEW_BOT}?start=${prefix}`;
 const botNameOrPreview = () => bot.getBotUsername() || PREVIEW_BOT;
+// Davomat QR: telefon kamerasi bilan skanerlansa veb-sahifa ochiladi (PIN bilan), Telegram shart emas
+function attBase(req) {
+  const env = String(process.env.APP_URL || '').replace(/\/+$/, '');
+  return env || (req.headers['x-forwarded-proto'] || req.protocol) + '://' + req.headers.host;
+}
+const attUrl = (req, token, kind) => attBase(req) + '/davomat?t=' + token + '&a=' + kind;
 
 router.get('/bot/info', adminOnly, (req, res) => res.json({ username: bot.getBotUsername() || '', has_token: !!process.env.BOT_TOKEN }));
 
@@ -559,9 +565,9 @@ router.delete('/staff/:id', adminOnly, async (req, res, next) => {
 router.get('/attendance/qr', adminOnly, async (req, res, next) => {
   try {
     const st = await getSettings();
-    const urlIn = tgLinkPreview('ain_' + st.attendance_token), urlOut = tgLinkPreview('aout_' + st.attendance_token);
+    const urlIn = attUrl(req, st.attendance_token, 'in'), urlOut = attUrl(req, st.attendance_token, 'out');
     const mk = u => QRCode.toString(u, { type: 'svg', margin: 1, width: 280, errorCorrectionLevel: 'M' });
-    res.json({ url: urlIn, username: botNameOrPreview(), demo: !bot.getBotUsername(),
+    res.json({ url: urlIn, username: botNameOrPreview(), local: !process.env.APP_URL && /localhost|127\.0\.0\.1|192\.168\./.test(attBase(req)),
       in: { url: urlIn, svg: await mk(urlIn) }, out: { url: urlOut, svg: await mk(urlOut) } });
   } catch (e) { next(e); }
 });
@@ -571,11 +577,11 @@ router.get('/attendance/qr.pdf', adminOnly, async (req, res, next) => {
   try {
     const st = await getSettings();
     const isIn = req.query.type !== 'out';
-    const url = tgLinkPreview((isIn ? 'ain_' : 'aout_') + st.attendance_token);
-    const base = { shop: st.shop_name, url, botName: botNameOrPreview() };
+    const url = attUrl(req, st.attendance_token, isIn ? 'in' : 'out');
+    const base = { shop: st.shop_name, url };
     const pdf = await buildQrPdf(isIn
-      ? { ...base, title: 'KIRISH', subtitle: 'ISHGA KELDIM', color: '#16A34A', steps: ['Ishga kelganingizda QR kodni telefon kamerasi bilan skanerlang', 'Telegram botida START tugmasini bosing', 'Bot "Ishga keldingiz" deb tasdiqlaydi'] }
-      : { ...base, title: 'CHIQISH', subtitle: 'ISHDAN KETDIM', color: '#DC2626', steps: ['Ishdan ketayotganda QR kodni telefon kamerasi bilan skanerlang', 'Telegram botida START tugmasini bosing', 'Bot ishlagan vaqtingizni ko\'rsatadi'] });
+      ? { ...base, title: 'KIRISH', subtitle: 'ISHGA KELDIM', color: '#16A34A', steps: ['QR kodni telefon kamerasi bilan skanerlang', 'Ochilgan sahifada PIN kodingizni kiriting', 'Ishga kelganingiz belgilanadi', 'Telegram botdagi "Davomat" tugmasi bilan ham mumkin'] }
+      : { ...base, title: 'CHIQISH', subtitle: 'ISHDAN KETDIM', color: '#DC2626', steps: ['QR kodni telefon kamerasi bilan skanerlang', 'Ochilgan sahifada PIN kodingizni kiriting', 'Ishdan ketganingiz va ishlagan vaqtingiz belgilanadi', 'Telegram botdagi "Davomat" tugmasi bilan ham mumkin'] });
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', `attachment; filename="davomat-qr-${isIn ? 'kirish' : 'chiqish'}.pdf"`);
     res.send(pdf);

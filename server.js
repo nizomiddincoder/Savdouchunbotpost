@@ -32,6 +32,8 @@ const { initWs } = require('./src/ws');
 const app = express();
 app.use(express.static(path.join(__dirname, 'public')));
 
+app.get('/davomat', (req, res) => res.sendFile(path.join(__dirname, 'public', 'davomat.html')));
+
 // Healthcheck — baza holatisiz ham javob beradi (Railway servisni tirik deb ko'radi)
 app.get('/api/health', (req, res) => res.json({ ok: true, db_ready: isDbReady(), time: new Date().toISOString() }));
 
@@ -51,6 +53,7 @@ app.use(express.json({ limit: '25mb' }));
 app.use('/api/auth', authRoutes);
 app.use('/api/products', productRoutes);
 app.use('/api/sales', saleRoutes);
+app.use('/api', require('./src/routes/davomat'));
 app.use('/api', require('./src/routes/branding'));
 app.use('/api', require('./src/routes/factory'));
 app.use('/api', require('./src/routes/leads'));
