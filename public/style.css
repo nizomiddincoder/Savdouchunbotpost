@@ -1139,3 +1139,6 @@ th.att-c.now { color: var(--primary); }
 .ldt-legend { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 12px; font-size: 12px; color: var(--text-secondary); }
 .ldt-legend .ld-dot { margin-right: 5px; }
 @media (max-width: 560px) { .lds-row { grid-template-columns: 100px minmax(0, 1fr) 60px; } .lds-cards.two { grid-template-columns: 1fr; } }
+
+/* Sozlamalar tugmasi (yon menyu pastida) */
+.side-acts .icon-btn.on { background: var(--primary); color: #fff; border-color: transparent; }
