@@ -32,7 +32,7 @@ const TABLES = [
   { name: 'production_batches', columns: ['id', 'product_id', 'qty', 'note', 'by_name', 'by_role', 'created_at'] },
   { name: 'material_usage', columns: ['id', 'material_id', 'batch_id', 'qty', 'kind', 'note', 'by_name', 'created_at'] },
   { name: 'attendance', columns: ['id', 'seller_id', 'work_date', 'check_in', 'check_out'] },
-  { name: 'leads', columns: ['id', 'name', 'phone', 'source', 'stage', 'note', 'amount_uzs', 'assigned_name', 'next_contact', 'customer_id', 'lost_reason', 'is_deleted', 'created_at', 'updated_at', 'closed_at'] },
+  { name: 'leads', columns: ['id', 'name', 'phone', 'source', 'stage', 'note', 'amount_uzs', 'assigned_name', 'next_contact', 'customer_id', 'lost_reason', 'is_deleted', 'created_at', 'updated_at', 'closed_at', 'tg_chat_id', 'tg_username'] },
   { name: 'lead_log', columns: ['id', 'lead_id', 'from_stage', 'to_stage', 'by_name', 'created_at'] },
   { name: 'expenses', columns: ['id', 'category', 'amount_uzs', 'note', 'spent_on', 'in_cost', 'by_name', 'created_at'] }
 ];

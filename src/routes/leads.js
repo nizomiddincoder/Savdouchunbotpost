@@ -199,6 +199,13 @@ router.post('/leads/:id/convert', adminOnly, async (req, res, next) => {
     await client.query(`UPDATE leads SET customer_id = $2, stage = 'won', closed_at = coalesce(closed_at, now()), updated_at = now() WHERE id = $1`, [l.id, cust.id]);
     if (l.stage !== 'won') await logStage(client, l.id, l.stage, 'won', req.user.name);
     await client.query('COMMIT');
+    if (l.tg_chat_id) {
+      const cu = (await q('SELECT tg_chat_id FROM customers WHERE id = $1', [cust.id])).rows[0];
+      if (cu && !cu.tg_chat_id) {
+        await q('UPDATE customers SET tg_chat_id = $1, tg_username = coalesce($2, tg_username) WHERE id = $3', [l.tg_chat_id, l.tg_username, cust.id]);
+        require('../bot').welcomeCustomer(l.tg_chat_id, cust).catch(() => {});
+      }
+    }
     res.json({ ok: true, customer: { id: cust.id, name: cust.name }, created });
   } catch (e) {
     await client.query('ROLLBACK').catch(() => {});
