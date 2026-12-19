@@ -880,17 +880,44 @@ async function fDealer() {
    XODIM SAHIFASIGA DAVOMAT BLOKI (renderEmployee dan keyin)
    ========================================================== */
 async function fEmpExtra() {
-  let d;
-  try { d = await api('/me/attendance'); } catch (e) { return; }
+  let d, feed;
+  try { d = await api('/me/attendance'); feed = (await api('/me/feed')).items; } catch (e) { return; }
   const w = document.querySelector('.wrap'); if (!w) return;
+  const oldTx = $('empTxs'); if (oldTx && oldTx.closest('.panel')) oldTx.closest('.panel').remove();
   const box = document.createElement('div');
   box.className = 'panel';
   box.style.marginBottom = '12px';
   box.innerHTML = '<div class="p-head"><div class="p-head-l"><span class="ttl-ic">' + icon('clock') + '</span><div><div class="p-title">Bugungi davomat</div>' +
     '<div class="p-sub">Ish joyidagi QR kodni skanerlab keldi/ketdi belgilang</div></div></div></div>' +
     (d.today.length ? d.today.map(r => '<div class="li-row"><span>Keldi <b class="num">' + r.i + '</b></span><span>Ketdi <b class="num">' + (r.o || '…') + '</b></span></div>').join('') : '<div class="muted sm">Bugun hali belgilanmagan</div>') +
-    '<div class="muted sm" style="margin-top:8px">Shu oy: <b>' + d.worked_days + '</b> kun ishlangan · davomat bo\'yicha hisoblangan <b>' + fmt(d.accrued_uzs) + ' so\'m</b></div>';
+    '<div class="muted sm" style="margin-top:8px">Shu oy: <b>' + d.worked_days + '</b> kun ishlangan · davomat bo\'yicha hisoblangan <b>' + fmt(d.accrued_uzs) + ' so\'m</b></div>' +
+    (window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.initData ? '<button class="btn big" id="empScan" style="margin-top:12px">' + icon('camera', 's') + ' QR kodni skanerlash</button>' : '');
   w.insertBefore(box, w.children[1] || null);
+  if ($('empScan')) $('empScan').onclick = () => { location.href = '/davomat?scan=1'; };
+
+  // Kelgan kunlari (shu oy)
+  const days = document.createElement('div');
+  days.className = 'panel'; days.style.marginBottom = '12px';
+  days.innerHTML = '<div class="p-head"><div class="p-head-l"><span class="ttl-ic">' + icon('calendar') + '</span><div><div class="p-title">Kelgan kunlarim</div><div class="p-sub">' + MONTHS_UZ[+d.month.slice(5) - 1] + ' · ' + d.worked_days + ' kun</div></div></div></div>' +
+    (d.days.length ? d.days.map(x => '<div class="li-row"><div><b>' + x.d.slice(8) + '.' + x.d.slice(5, 7) + '</b><div class="sub muted">' + x.rows.map(r => r.i + ' → ' + (r.o || '…')).join(', ') + '</div></div>' +
+      '<b class="num" style="color:var(--success-strong)">' + (x.frac >= 1 ? '1 kun' : x.frac.toFixed(2) + ' kun') + '</b></div>').join('') : '<div class="muted sm">Bu oy hali davomat yo\'q</div>');
+  box.after(days);
+
+  // Barcha amaliyotlar — xabarlar ko'rinishida
+  const msg = e => {
+    const mk = (cls, ic, title, sub) => '<div style="display:flex;gap:10px;margin:8px 0"><div class="m-icon" style="margin:0;width:34px;height:34px;flex:none">' + icon(ic, 's') + '</div>' +
+      '<div style="background:var(--bg-secondary);border:1px solid var(--border);border-radius:14px;padding:8px 12px;flex:1"><div style="font-weight:600">' + title + '</div>' +
+      (sub ? '<div class="sub muted">' + sub + '</div>' : '') + '<div class="sub muted" style="text-align:right">' + e.t + '</div></div></div>';
+    if (e.k === 'in') return mk('', 'check', 'Ishga keldingiz', '');
+    if (e.k === 'out') { const h = Math.floor(e.hours), m = Math.round((e.hours - h) * 60); return mk('', 'clock', 'Ishdan ketdingiz', 'Ishlagan vaqt: ' + h + ' soat ' + m + ' daqiqa'); }
+    if (e.k === 'avans') return mk('', 'wallet', 'Avans berildi: <span style="color:var(--danger-strong)">−' + fmt(e.amount) + ' so\'m</span>', (e.note ? esc(e.note) + ' · ' : '') + (e.by ? esc(e.by) : ''));
+    return mk('', 'wallet', 'Oylik hisoblandi: <span style="color:var(--success-strong)">+' + fmt(e.amount) + ' so\'m</span>', (e.note ? esc(e.note) : ''));
+  };
+  const fp = document.createElement('div');
+  fp.className = 'panel';
+  fp.innerHTML = '<div class="p-head"><div class="p-head-l"><span class="ttl-ic">' + icon('history') + '</span><div><div class="p-title">Xabarlar</div><div class="p-sub">Siz bilan bo\'lgan barcha amaliyotlar</div></div></div></div>' +
+    (feed.length ? '<div style="max-height:480px;overflow-y:auto">' + feed.map(msg).join('') + '</div>' : '<div class="empty">Hali amaliyot yo\'q</div>');
+  days.after(fp);
 }
 
 /* Boshqaruvdagi davomat jadvali uchun: xodimning oy bo'yicha tafsiloti */

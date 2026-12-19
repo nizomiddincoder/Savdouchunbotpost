@@ -150,8 +150,52 @@ async function ensureCustomer(from, chatId) {
 }
 
 /* ===== Xodim uchun «Davomat» tugmasi (pastki klaviatura) ===== */
-const EMP_KB = { keyboard: [[{ text: '📷 Davomat' }]], resize_keyboard: true, is_persistent: true };
-const sendEmpKeyboard = chatId => tg('sendMessage', { chat_id: chatId, text: 'Ishga kelganda va ketganda pastdagi «📷 Davomat» tugmasini bosib, ish joyidagi QR kodni skanerlang 👇', reply_markup: EMP_KB });
+// https bo'lsa «Davomat» tugmasi to'g'ridan-to'g'ri QR skanerni ochadi (Telegram Web App)
+function empKb() {
+  const base = String(process.env.APP_URL || '').replace(/\/+$/, '');
+  const scan = /^https:/.test(base) ? { text: '📷 Davomat', web_app: { url: base + '/davomat?scan=1' } } : { text: '📷 Davomat' };
+  return { keyboard: [[scan], [{ text: '💼 Kabinetim' }, { text: '💰 Oylik va avans' }], [{ text: '📅 Kelgan kunlarim' }]], resize_keyboard: true, is_persistent: true };
+}
+const sendEmpKeyboard = chatId => tg('sendMessage', { chat_id: chatId, text: 'Menyu 👇\nIshga kelganda va ketganda «📷 Davomat» tugmasini bosib, ish joyidagi QR kodni skanerlang.', reply_markup: empKb() });
+
+const empByChat = async chatId => (await q('SELECT id, name, is_active FROM sellers WHERE tg_chat_id = $1 AND is_system = false', [String(chatId)])).rows[0];
+const NOT_EMP = '❌ Siz xodim sifatida ulanmagansiz. Rahbaringiz bergan xodim havolasini bosing.';
+
+async function empCabinet(m) {
+  const e = await empByChat(m.chat.id);
+  if (!e) return tg('sendMessage', { chat_id: m.chat.id, text: NOT_EMP });
+  return sendPortal(m.chat.id, `${e.name}, kabinetingizni ochish uchun tugmani bosing 👇\nKelgan kunlaringiz, oylik, avans va barcha amaliyotlar shu yerda.`,
+    await sign({ role: 'seller', id: e.id, name: e.name }), '💼 Mening kabinetim');
+}
+
+async function empMoney(m) {
+  const e = await empByChat(m.chat.id);
+  if (!e) return tg('sendMessage', { chat_id: m.chat.id, text: NOT_EMP });
+  const s = (await q(`SELECT coalesce(sum(amount_uzs) FILTER (WHERE type='oylik'),0) AS o, coalesce(sum(amount_uzs) FILTER (WHERE type='avans'),0) AS a FROM employee_tx WHERE seller_id = $1`, [e.id])).rows[0];
+  const last = (await q(`SELECT type, amount_uzs, note, to_char(created_at AT TIME ZONE 'Asia/Tashkent', 'DD.MM HH24:MI') AS t FROM employee_tx WHERE seller_id = $1 ORDER BY id DESC LIMIT 6`, [e.id])).rows;
+  const bal = Number(s.o) - Number(s.a);
+  return tg('sendMessage', { chat_id: m.chat.id, text: '💰 Oylik va avans\n\n' +
+    `Hisoblangan oylik: ${fmtUz(Number(s.o))} so'm\nOlingan avans: ${fmtUz(Number(s.a))} so'm\n` +
+    (bal >= 0 ? `Sizga chiqadigan: ${fmtUz(bal)} so'm` : `Qarzingiz: ${fmtUz(-bal)} so'm`) +
+    (last.length ? '\n\nOxirgi amaliyotlar:\n' + last.map(t => `• ${t.t} — ${t.type === 'avans' ? 'Avans −' : 'Oylik +'}${fmtUz(Number(t.amount_uzs))}${t.note ? ' (' + t.note + ')' : ''}`).join('\n') : '') });
+}
+
+async function empDays(m) {
+  const e = await empByChat(m.chat.id);
+  if (!e) return tg('sendMessage', { chat_id: m.chat.id, text: NOT_EMP });
+  const month = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Tashkent' }).slice(0, 7);
+  const a = await require('./attendance').monthAccrual(e.id, month);
+  const lines = a.days.slice().reverse().map(d => `• ${d.d.slice(8)}.${d.d.slice(5, 7)}: ${d.rows.map(r => r.i + ' → ' + (r.o || '…')).join(', ')}`);
+  return tg('sendMessage', { chat_id: m.chat.id, text: `📅 Shu oy kelgan kunlaringiz: ${a.worked_days} kun\nDavomatdan hisoblangan oylik: ${fmtUz(a.accrued_uzs)} so'm\n\n` + (lines.join('\n') || 'Bu oy hali davomat yo\'q') });
+}
+
+// Xodimga xabar (masalan, veb orqali davomat belgilanganda)
+async function notifyEmployee(sellerId, text) {
+  try {
+    const s = (await q('SELECT tg_chat_id FROM sellers WHERE id = $1', [sellerId])).rows[0];
+    if (s && s.tg_chat_id) await sendTo(s.tg_chat_id, text);
+  } catch (e) { console.error('notifyEmployee:', e.message); }
+}
 
 async function sendAttendanceScan(m) {
   const chatId = m.chat.id;
@@ -310,6 +354,9 @@ async function handleMessage(m) {
     await q('UPDATE settings SET admin_tg_chat_id = $1 WHERE id = 1', [String(m.chat.id)]);
     return tg('sendMessage', { chat_id: m.chat.id, text: '✅ Bu chat endi egasi chati: kirim, savdo va xodim xabarlari shu yerga keladi.' });
   }
+  if (/^(💼\s*)?kabinetim$/i.test(text)) return empCabinet(m);
+  if (/^(💰\s*)?oylik va avans$/i.test(text)) return empMoney(m);
+  if (/^(📅\s*)?kelgan kunlarim$/i.test(text)) return empDays(m);
   if (/^(📷\s*)?davomat$/i.test(text)) return sendAttendanceScan(m);
   if (text.startsWith('/start')) return handleStart(m, text.split(/\s+/)[1] || '');
   // Boshqa har qanday xabar — o'z sahifasi tugmasini qaytaramiz
@@ -347,6 +394,6 @@ function initBot() {
 }
 
 module.exports = {
-  initBot, notifySale, notifyCancel, notifySalary, notifyAdmin, notifyDealer, notifyCustomerSale,
+  initBot, notifySale, notifyCancel, notifySalary, notifyAdmin, notifyDealer, notifyEmployee, notifyCustomerSale,
   getBotUsername, handleMessage, handleCallback, fmtUz, fmtQty
 };

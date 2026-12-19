@@ -74,10 +74,12 @@ router.post('/public-att/scan', async (req, res, next) => {
     }
     if (!s.is_active) throw new Error('Hisobingiz o\'chirilgan');
     const k = await markAttendance(s.id, kind);
+    const bot = require('../bot');
     if (k.action === 'already_in') return res.json({ ok: false, name: s.name, text: `Siz allaqachon ishdasiz (keldingiz: ${hhmm(k.since)}). Ketayotganda «CHIQISH» QR kodini skanerlang.` });
     if (k.action === 'no_in') return res.json({ ok: false, name: s.name, text: 'Ishga kelganingiz belgilanmagan. Avval «KIRISH» QR kodini skanerlang.' });
-    if (k.action === 'in') return res.json({ ok: true, action: 'in', name: s.name, time: hhmm(k.at), text: 'Ishga keldingiz. Ish kuningiz muvaffaqiyatli o\'tsin!' });
+    if (k.action === 'in') { bot.notifyEmployee(s.id, `✅ ${s.name}, ishga keldingiz!\n🕒 ${hhmm(k.at)}`).catch(() => {}); return res.json({ ok: true, action: 'in', name: s.name, time: hhmm(k.at), text: 'Ishga keldingiz. Ish kuningiz muvaffaqiyatli o\'tsin!' }); }
     const hh = Math.floor(k.hours), mi = Math.round((k.hours - hh) * 60);
+    bot.notifyEmployee(s.id, `👋 ${s.name}, ishdan ketdingiz.\n🕒 ${hhmm(k.since)} → ${hhmm(k.at)} · ${hh} soat ${mi} daqiqa`).catch(() => {});
     res.json({ ok: true, action: 'out', name: s.name, time: hhmm(k.at), text: `Ishdan ketdingiz. Keldi: ${hhmm(k.since)} → Ketdi: ${hhmm(k.at)}. Ishlagan vaqt: ${hh} soat ${mi} daqiqa.` });
   } catch (e) { next(e); }
 });

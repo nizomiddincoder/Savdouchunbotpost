@@ -737,6 +737,23 @@ router.delete('/attendance/:id', adminOnly, async (req, res, next) => {
 });
 
 // Xodimning o'z davomati (mini app)
+// Xodim bilan bo'lgan har bir amaliyot: keldi/ketdi, oylik, avans — xabarlar ko'rinishida (yangisi tepada)
+router.get('/me/feed', sellerOnly, async (req, res, next) => {
+  try {
+    const fmtD = d => new Date(d).toLocaleString('sv-SE', { timeZone: TZ }).slice(0, 16);
+    const att = (await q(`SELECT check_in, check_out FROM attendance WHERE seller_id = $1 ORDER BY id DESC LIMIT 80`, [req.user.id])).rows;
+    const txs = (await q(`SELECT type, amount_uzs, note, by_name, created_at FROM employee_tx WHERE seller_id = $1 ORDER BY id DESC LIMIT 80`, [req.user.id])).rows;
+    const ev = [];
+    for (const r of att) {
+      ev.push({ k: 'in', at: new Date(r.check_in) });
+      if (r.check_out) ev.push({ k: 'out', at: new Date(r.check_out), hours: (new Date(r.check_out) - new Date(r.check_in)) / 3600000 });
+    }
+    for (const t of txs) ev.push({ k: t.type, at: new Date(t.created_at), amount: num(t.amount_uzs), note: t.note || '', by: t.by_name });
+    ev.sort((a, b) => b.at - a.at);
+    res.json({ items: ev.slice(0, 150).map(e => ({ ...e, at: undefined, t: fmtD(e.at) })) });
+  } catch (e) { next(e); }
+});
+
 router.get('/me/attendance', sellerOnly, async (req, res, next) => {
   try {
     const a = await monthAccrual(req.user.id, curMonth());
