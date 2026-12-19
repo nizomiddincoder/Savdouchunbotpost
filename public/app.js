@@ -1628,7 +1628,7 @@ function posRenderGrid() {
     '<div class="pname"><span>' + hl(p.name, POS.q) + '</span></div>' +
     '<div class="pprice num">' + fmt(p.price_uzs) + ' so\'m</div>' +
     '<div class="porig">' + (p.currency === 'USD' ? '$' + fmtUsd(p.price) : '&nbsp;') + '</div>' +
-    (p.stock == null ? '' : '<div class="pstock' + (p.stock <= 0 ? ' out' : p.stock <= 5 ? ' low' : '') + '">Qoldiq: ' + fmtQ(p.stock) + '</div>') +
+    (p.stock == null ? '' : '<div class="pstock' + (p.stock <= 0 ? ' out' : p.stock <= 5 ? ' low' : '') + '">Qoldiq: ' + fmtQ(p.stock) + ' ' + esc(p.unit || 'dona') + '</div>') +
     '</div>').join('') : '<div class="empty" style="grid-column:1/-1">' + icon('search') + 'Mahsulot topilmadi</div>';
 }
 
@@ -1952,7 +1952,7 @@ async function renderProductsTab(el) {
     '<button class="btn ghost" id="btnExpP">' + icon('file', 's') + 'PDF</button>' +
     '<button class="btn danger-ghost" id="btnDelAll">' + icon('trash', 's') + 'Hammasini o\'chirish</button></div>' +
     '<div class="table-wrap"><table class="table"><thead>' +
-    '<tr><th>Mahsulot</th><th class="r">Narxi</th><th>Valyuta</th><th class="r">So\'mda</th><th class="r">Tannarx</th><th class="r">Foyda (1 dona)</th><th class="r">Qoldiq</th><th>Qo\'shgan</th><th></th></tr></thead>' +
+    '<tr><th>Mahsulot</th><th class="r">Narxi</th><th>Valyuta</th><th class="r">So\'mda</th><th class="r">Tannarx</th><th class="r">Foyda (1 birlik)</th><th class="r">Qoldiq</th><th>Qo\'shgan</th><th></th></tr></thead>' +
     '<tbody id="pBody"></tbody></table></div>';
 
   const renderRows = () => {
@@ -1966,7 +1966,7 @@ async function renderProductsTab(el) {
       '<td class="r num"><b>' + fmt(p.price_uzs) + '</b></td>' +
       '<td class="r num">' + (rec[p.id] && rec[p.id].has_recipe ? fmt(rec[p.id].full_cost) + '<div class="sub muted" title="Xomashyo + umumiy chiqim ulushi">' + fmt(rec[p.id].cost) + ' + ' + fmt(rec[p.id].overhead) + '</div>' : '<span class="muted">—</span>') + '</td>' +
       '<td class="r num">' + (rec[p.id] && rec[p.id].has_recipe ? '<b style="color:var(--' + (rec[p.id].profit >= 0 ? 'success' : 'danger') + '-strong)">' + fmt(rec[p.id].profit) + '</b>' : '<span class="muted">—</span>') + '</td>' +
-      '<td class="r num">' + (p.stock == null ? '<span class="muted">—</span>' : '<span class="badge ' + (p.stock <= 0 ? 'b-no' : p.stock <= 5 ? 'b-warn' : 'b-ok') + ' nodot">' + fmtQ(p.stock) + '</span>') + '</td>' +
+      '<td class="r num">' + (p.stock == null ? '<span class="muted">—</span>' : '<span class="badge ' + (p.stock <= 0 ? 'b-no' : p.stock <= 5 ? 'b-warn' : 'b-ok') + ' nodot">' + fmtQ(p.stock) + ' ' + esc(p.unit || 'dona') + '</span>') + '</td>' +
       '<td class="muted">' + esc(p.created_by || 'Admin') + '</td>' +
       '<td><div class="acts">' +
       '<button class="icon-btn sm flat" data-edit="' + p.id + '" title="Tahrirlash" aria-label="Tahrirlash">' + icon('edit', 's') + '</button>' +

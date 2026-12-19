@@ -336,13 +336,13 @@ const STOCK_SQL = `
 router.get('/production/products', adminOrWh, async (req, res, next) => {
   try {
     const { rows } = await q(`
-      SELECT p.id, p.name, p.recipe_output,
+      SELECT p.id, p.name, p.recipe_output, p.unit,
         (SELECT json_agg(json_build_object('material_id', pm.material_id, 'name', m.name, 'unit', m.unit, 'qty', pm.qty,
            'stock', ${STOCK_SQL}) ORDER BY m.name)
          FROM product_materials pm JOIN materials m ON m.id = pm.material_id WHERE pm.product_id = p.id) AS items
       FROM products p WHERE p.is_deleted = false
         AND EXISTS (SELECT 1 FROM product_materials x WHERE x.product_id = p.id) ORDER BY lower(p.name)`);
-    res.json({ products: rows.map(r => ({ id: r.id, name: r.name, output_qty: num(r.recipe_output) || 1,
+    res.json({ products: rows.map(r => ({ id: r.id, name: r.name, unit: r.unit || 'dona', output_qty: num(r.recipe_output) || 1,
       items: r.items.map(i => ({ ...i, qty: num(i.qty), stock: num(i.stock) })) })) });
   } catch (e) { next(e); }
 });
@@ -433,7 +433,7 @@ router.post('/materials/:id/writeoff', adminOrWh, async (req, res, next) => {
 /* ================= Mahsulot yaratish (retsept + tannarx) ================= */
 async function loadRecipes(productId) {
   const { rows } = await q(`
-    SELECT p.id, p.name, p.price, p.currency, p.recipe_output, p.image IS NOT NULL AS has_image,
+    SELECT p.id, p.name, p.price, p.currency, p.recipe_output, p.unit, p.image IS NOT NULL AS has_image,
       (SELECT json_agg(json_build_object('material_id', pm.material_id, 'name', m.name, 'unit', m.unit, 'qty', pm.qty, 'qty_input', pm.qty_input, 'unit_input', pm.unit_input, 'loss_pct', pm.loss_pct, 'price', m.price_uzs) ORDER BY m.name)
          FROM product_materials pm JOIN materials m ON m.id = pm.material_id WHERE pm.product_id = p.id) AS items
     FROM products p WHERE p.is_deleted = false ${productId ? 'AND p.id = $1' : ''} ORDER BY p.created_at DESC`, productId ? [productId] : []);
@@ -453,7 +453,7 @@ async function loadRecipes(productId) {
     const overhead = Math.round(cost * oh.k), full = cost + overhead;
     return {
       id: r.id, name: r.name, price: num(r.price), currency: r.currency, has_image: r.has_image, sell_uzs: sell, items, cost, overhead, full_cost: full, overhead_pct: oh.pct,
-      output_qty: num(r.recipe_output) || 1,
+      output_qty: num(r.recipe_output) || 1, unit: r.unit || 'dona',
       missing_price: items.some(i => i.price == null), has_recipe: items.length > 0,
       profit: sell - full, margin: sell > 0 ? Math.round((sell - full) / sell * 1000) / 10 : 0
     };
@@ -470,6 +470,7 @@ const UNIT_FACTOR = {
   litr: { litr: 1, ml: 0.001 }, ml: { ml: 1, litr: 1000 }
 };
 
+const PROD_UNITS = ['dona', 'kg', 'gramm', 'litr', 'ml', 'metr', 'qop', 'quti', 'paket', 'juft'];
 // Mahsulot yaratish/yangilash: nom, sotuv narxi (so'm) va xomashyo tarkibi
 router.post('/make', adminOnly, async (req, res, next) => {
   const client = await pool.connect();
@@ -482,6 +483,7 @@ router.post('/make', adminOnly, async (req, res, next) => {
     if (!name) throw new Error('Mahsulot nomini kiriting');
     if (!(price > 0)) throw new Error('Sotuv narxini kiriting');
     const currency = req.body.currency === 'USD' ? 'USD' : 'UZS';
+    const unit = PROD_UNITS.includes(req.body.unit) ? req.body.unit : 'dona';
     const image = req.body.image ? Buffer.from(String(req.body.image).split(',').pop(), 'base64') : null;
     const imageMime = image ? (req.body.image_mime || 'image/jpeg') : null;
     const seen = new Set();
@@ -495,11 +497,11 @@ router.post('/make', adminOnly, async (req, res, next) => {
     await client.query('BEGIN');
     let id = parseInt(req.body.id, 10) || null;
     if (id) {
-      await client.query(`UPDATE products SET name = $1, price = $2, currency = $5, recipe_output = $4,
-        image = COALESCE($6, image), image_mime = CASE WHEN $6 IS NULL THEN image_mime ELSE $7 END WHERE id = $3 AND is_deleted = false`, [name, price, id, output, currency, image, imageMime]);
+      await client.query(`UPDATE products SET name = $1, price = $2, currency = $5, recipe_output = $4, unit = $8,
+        image = COALESCE($6, image), image_mime = CASE WHEN $6 IS NULL THEN image_mime ELSE $7 END WHERE id = $3 AND is_deleted = false`, [name, price, id, output, currency, image, imageMime, unit]);
       await client.query('DELETE FROM product_materials WHERE product_id = $1', [id]);
     } else {
-      id = (await client.query(`INSERT INTO products (name, price, currency, recipe_output, image, image_mime) VALUES ($1, $2, $5, $3, $4, $6) RETURNING id`, [name, price, output, image, currency, imageMime])).rows[0].id;
+      id = (await client.query(`INSERT INTO products (name, price, currency, recipe_output, image, image_mime, unit) VALUES ($1, $2, $5, $3, $4, $6, $7) RETURNING id`, [name, price, output, image, currency, imageMime, unit])).rows[0].id;
     }
     for (const it of items) {
       // Miqdor kiritilgan birlikda saqlanadi, hisob-kitob uchun xomashyoning asosiy birligiga o'tkaziladi

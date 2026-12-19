@@ -6,6 +6,7 @@
 'use strict';
 const FTABS = {};
 const UNITS = ['kg', 'gramm', 'dona', 'litr', 'ml', 'metr', 'qop', 'quti'];
+const PROD_UNITS = ['dona', 'kg', 'gramm', 'litr', 'ml', 'metr', 'qop', 'quti', 'paket', 'juft'];
 const fq = n => String(Math.round(Number(n) * 1000) / 1000).replace('.', ',');
 const fnum = v => { const n = parseFloat(String(v).replace(/\s/g, '').replace(',', '.')); return isFinite(n) ? n : 0; };
 const monthNow = () => new Date().toLocaleDateString('sv-SE').slice(0, 7);
@@ -579,7 +580,7 @@ async function fProductForm(p) {
   try { mats = (await api('/materials')).materials; } catch (e) { return toast(e.message); }
   let ohPct = 0;
   try { ohPct = (await api('/expenses')).rate.pct || 0; } catch (e) { /* chiqim ulushi yo'q */ }
-  const st = { id: p ? p.id : null, image: null, currency: p && p.currency ? p.currency : 'UZS',
+  const st = { id: p ? p.id : null, image: null, unit: p && p.unit ? p.unit : 'dona', currency: p && p.currency ? p.currency : 'UZS',
     rows: p && p.items.length ? p.items.map(i => ({ material_id: String(i.material_id), qty: String(i.qty_input), unit: i.unit_input, loss: i.loss_pct ? String(i.loss_pct) : '' })) : [{ material_id: '', qty: '', unit: '', loss: '' }] };
   const mat = id => mats.find(x => x.id === +id);
   // Qator narxi: butun partiya uchun, poterya hisobga olingan holda
@@ -599,7 +600,9 @@ async function fProductForm(p) {
     $('pfProfit').textContent = fmt(s - full);
     $('pfProfit').style.color = s - full >= 0 ? 'var(--success-strong)' : 'var(--danger-strong)';
     $('pfWarn').hidden = !missing();
-    $('pfOutTxt').textContent = out === 1 ? '1 dona' : fq(out) + ' dona';
+    const un = st.unit;
+    $('pfOutTxt').textContent = fq(out) + ' ' + un;
+    $('pfLblPrice').textContent = 'Sotuv narxi (1 ' + un + ')'; $('pfLblCost').textContent = 'Tannarx (1 ' + un + ')'; $('pfLblProfit').textContent = 'Foyda (1 ' + un + ')';
     st.rows.forEach((r, i) => {
       const m = mat(r.material_id), el = $('pfLine' + i); if (!el) return;
       el.innerHTML = m ? (m.price_uzs == null ? '<span style="color:var(--warning-strong)">narx yo\'q</span>' : fmt(Math.round(lineCost(r)))) : '';
@@ -633,19 +636,21 @@ async function fProductForm(p) {
     '<button class="btn ghost sm" id="pfAdd" style="margin-top:8px">' + icon('plus', 's') + 'Xomashyo qo\'shish</button>' +
     '<div id="pfWarn" class="muted sm" style="color:var(--warning-strong);margin-top:8px" hidden>⚠ Ba\'zi xomashyo narxi kiritilmagan — tannarx to\'liq emas. Narxni «Xomashyo» bo\'limida kiriting.</div>' +
     '<div style="display:flex;gap:10px;margin-top:14px;flex-wrap:wrap">' +
-    '<label class="auth-lbl" style="flex:1;min-width:200px">Shu partiyadan nechta mahsulot chiqadi<input class="inp" id="pfOut" inputmode="decimal" value="' + esc(p ? p.output_qty : 1) + '" placeholder="Masalan: 40"></label>' +
-    '<label class="auth-lbl" style="flex:1;min-width:200px">Sotuv narxi (1 dona)<span style="display:flex;gap:6px"><input class="inp" id="pfPrice" inputmode="decimal" value="' + esc(p ? p.price : '') + '" placeholder="Masalan: 30000" style="flex:1;min-width:0">' +
+    '<label class="auth-lbl" style="flex:1;min-width:200px">Shu partiyadan qancha mahsulot chiqadi<span style="display:flex;gap:6px"><input class="inp" id="pfOut" inputmode="decimal" value="' + esc(p ? p.output_qty : 1) + '" placeholder="Masalan: 40" style="flex:1;min-width:0">' +
+    '<select class="inp" id="pfUnit" style="width:96px">' + PROD_UNITS.map(u => opt(u, u, st.unit)).join('') + '</select></span></label>' +
+    '<label class="auth-lbl" style="flex:1;min-width:200px"><span id="pfLblPrice">Sotuv narxi (1 dona)</span><span style="display:flex;gap:6px"><input class="inp" id="pfPrice" inputmode="decimal" value="' + esc(p ? p.price : '') + '" placeholder="Masalan: 30000" style="flex:1;min-width:0">' +
     '<select class="inp" id="pfCur" style="width:84px"><option value="UZS"' + (st.currency === 'UZS' ? ' selected' : '') + '>so\'m</option><option value="USD"' + (st.currency === 'USD' ? ' selected' : '') + '>USD</option></select></span></label></div>' +
     '<div class="muted sm" style="margin-top:6px">Poterya % — xomashyoning shuncha qismi yo\'qoladi (to\'kiladi, kuyadi), shuning uchun shuncha ko\'proq sarflanadi. Hisob: miqdor × (1 + poterya%).</div>' +
     '<div class="stat-cards" style="margin-top:12px"><div class="scard"><div class="sc-l">Partiya xomashyosi</div><div class="sc-v num" id="pfBatch">0</div><div class="sc-s" id="pfOutTxt"></div></div>' +
-    '<div class="scard"><div class="sc-l">Tannarx (1 dona)</div><div class="sc-v num" id="pfCost">0</div><div class="sc-s" id="pfCostSub"></div></div>' +
-    '<div class="scard"><div class="sc-l">Foyda (1 dona)</div><div class="sc-v num" id="pfProfit">0</div></div></div>' +
+    '<div class="scard"><div class="sc-l" id="pfLblCost">Tannarx (1 dona)</div><div class="sc-v num" id="pfCost">0</div><div class="sc-s" id="pfCostSub"></div></div>' +
+    '<div class="scard"><div class="sc-l" id="pfLblProfit">Foyda (1 dona)</div><div class="sc-v num" id="pfProfit">0</div></div></div>' +
     '<div class="modal-btns"><button class="btn ghost" id="pfNo">Bekor qilish</button><button class="btn" id="pfYes">Saqlash</button></div>', true);
   drawRows();
 
   $('pfNo').onclick = closeModal;
   $('pfAdd').onclick = () => { st.rows.push({ material_id: '', qty: '', unit: '', loss: '' }); drawRows(); const q = $('pfRows').querySelector('[data-m="' + (st.rows.length - 1) + '"]'); if (q) q.focus(); };
   $('pfPrice').oninput = calc; $('pfOut').oninput = calc;
+  $('pfUnit').onchange = () => { st.unit = $('pfUnit').value; calc(); };
   $('pfCur').onchange = () => { st.currency = $('pfCur').value; calc(); };
   $('pfImgBtn').onclick = () => $('pfImgFile').click();
   $('pfImgFile').onchange = async e => {
@@ -666,7 +671,7 @@ async function fProductForm(p) {
   $('pfYes').onclick = async () => {
     const items = st.rows.filter(r => r.material_id).map(r => ({ material_id: +r.material_id, qty: fnum(r.qty), unit: r.unit, loss_pct: fnum(r.loss) }));
     try {
-      await api('/make', { method: 'POST', body: { id: st.id, name: $('pfName').value, price: fnum($('pfPrice').value), currency: st.currency, output_qty: outQty(), items, image: st.image || undefined, image_mime: st.image ? 'image/jpeg' : undefined } });
+      await api('/make', { method: 'POST', body: { id: st.id, name: $('pfName').value, price: fnum($('pfPrice').value), currency: st.currency, unit: st.unit, output_qty: outQty(), items, image: st.image || undefined, image_mime: st.image ? 'image/jpeg' : undefined } });
       closeModal(); toast('Mahsulot saqlandi', true); renderTab(ADMIN_TAB);
     } catch (e) { toast(e.message); }
   };
