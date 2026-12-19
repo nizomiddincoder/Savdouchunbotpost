@@ -628,6 +628,7 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--primary); }
   box-shadow: 0 4px 18px rgba(2, 6, 23, .35);
 }
 .side-nav::-webkit-scrollbar { width: 0; }
+.side-nav > * { flex: none; }  /* ko'p bo'lim bo'lsa siqilmasin — aylantiriladi */
 .side-sec-t {
   font: 800 10.5px var(--font-nav); letter-spacing: 1px; text-transform: uppercase;
   color: #38BDF8; padding: 10px 14px 7px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
