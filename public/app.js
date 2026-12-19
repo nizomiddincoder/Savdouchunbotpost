@@ -1236,9 +1236,9 @@ async function renderAdmin(tab) {
     navTabs().map(t => '<button class="' + (t[0] === ADMIN_TAB ? 'on' : '') + '" data-tab="' + t[0] + '" title="' + t[1] + '"' + (t[0] === ADMIN_TAB ? ' aria-current="page"' : '') + '><span class="nav-icon-box" style="--c:' + t[3] + '">' + icon(t[2]) + '</span><span class="nav-txt">' + t[1] + '</span></button>').join('') +
     '</nav>' +
     '<div class="side-foot">' +
-    '<div class="side-user">' + meAvatarHtml(ME.name || 'Admin', 34) + '<span class="me-name"><b>' + esc(ME.name || 'Admin') + '</b><span class="me-role">Administrator</span></span></div>' +
+    '<div class="side-user">' + meAvatarHtml(ME.name || 'Admin', 34) + '<span class="me-name"><b>' + esc(ME.name || 'Admin') + '</b><span class="me-role">Administrator</span></span>' +
+    '<button class="icon-btn" id="btnLogout" title="Chiqish" aria-label="Chiqish">' + icon('logout') + '</button></div>' +
     '<div class="side-acts"><button class="icon-btn' + (ADMIN_TAB === 'settings' ? ' on' : '') + '" id="btnSettings" title="Sozlamalar" aria-label="Sozlamalar">' + icon('settings') + '</button>' + scriptBtnHtml() + themeBtnHtml() +
-    '<button class="icon-btn" id="btnLogout" title="Chiqish" aria-label="Chiqish">' + icon('logout') + '</button>' +
     '</div></div>' +
     '</aside>' +
     '<main class="adm-main" id="adminContent"></main>' +

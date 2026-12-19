@@ -1142,3 +1142,16 @@ th.att-c.now { color: var(--primary); }
 
 /* Sozlamalar tugmasi (yon menyu pastida) */
 .side-acts .icon-btn.on { background: var(--primary); color: #fff; border-color: transparent; }
+
+/* Yon menyu pastki qismi: chiqish — admin qatorida, tugmalar zich */
+.side-user .me-name { flex: 1; }
+.side-user #btnLogout { flex: none; width: 32px; height: 32px; color: #F87171; background: rgba(239, 68, 68, .12); border-color: rgba(239, 68, 68, .25); }
+.side-user #btnLogout:hover { background: rgba(239, 68, 68, .22); color: #FCA5A5; }
+.side-user #btnLogout .ic { width: 16px; height: 16px; }
+.side-acts { justify-content: flex-start; }
+.adm.collapsed .side-user { flex-direction: column; gap: 8px; }
+@media (max-width: 768px) {
+  .side-user { display: flex !important; }
+  .side-user .avatar, .side-user .me-name { display: none !important; }
+  .side .side-user #btnLogout { width: 36px; height: 36px; color: var(--danger-strong); background: var(--danger-soft-c); border-color: transparent; }
+}
