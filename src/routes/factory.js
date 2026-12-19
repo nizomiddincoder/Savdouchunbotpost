@@ -394,6 +394,10 @@ router.post('/production', adminOrWh, async (req, res, next) => {
       await client.query(`INSERT INTO material_usage (material_id, batch_id, qty, kind, by_name) VALUES ($1, $2, $3, 'production', $4)`,
         [n.material_id, b.id, n.need, req.user.name || req.user.role]);
     }
+    // Retseptdagi xarajatlar (elektr, transport...) shu partiya hajmiga qarab Chiqimlarga yoziladi
+    const outQty = num((await client.query('SELECT recipe_output FROM products WHERE id = $1', [productId])).rows[0].recipe_output) || 1;
+    await client.query(`INSERT INTO batch_costs (batch_id, category, amount_uzs)
+      SELECT $1, category, round(amount_uzs * $3::numeric / $4::numeric) FROM product_costs WHERE product_id = $2`, [b.id, productId, qty, outQty]);
     await client.query('COMMIT');
     res.json({ ok: true, id: b.id });
   } catch (e) { await client.query('ROLLBACK').catch(() => {}); next(e); }
@@ -435,7 +439,9 @@ async function loadRecipes(productId) {
   const { rows } = await q(`
     SELECT p.id, p.name, p.price, p.currency, p.recipe_output, p.unit, p.image IS NOT NULL AS has_image,
       (SELECT json_agg(json_build_object('material_id', pm.material_id, 'name', m.name, 'unit', m.unit, 'qty', pm.qty, 'qty_input', pm.qty_input, 'unit_input', pm.unit_input, 'loss_pct', pm.loss_pct, 'price', m.price_uzs) ORDER BY m.name)
-         FROM product_materials pm JOIN materials m ON m.id = pm.material_id WHERE pm.product_id = p.id) AS items
+         FROM product_materials pm JOIN materials m ON m.id = pm.material_id WHERE pm.product_id = p.id) AS items,
+      (SELECT json_agg(json_build_object('category', c.category, 'amount', c.amount_uzs) ORDER BY c.id)
+         FROM product_costs c WHERE c.product_id = p.id) AS extras
     FROM products p WHERE p.is_deleted = false ${productId ? 'AND p.id = $1' : ''} ORDER BY p.created_at DESC`, productId ? [productId] : []);
   const st = await getSettings();
   const rate = num(st.usd_rate);
@@ -450,10 +456,14 @@ async function loadRecipes(productId) {
     const sell = r.currency === 'USD' ? Math.round(num(r.price) * rate) : Math.round(num(r.price));
     const cost = items.reduce((a, i) => a + (i.cost || 0), 0);
     // Umumiy chiqim ulushi (B usuli): xomashyo tannarxiga mutanosib
-    const overhead = Math.round(cost * oh.k), full = cost + overhead;
+    const outQty = num(r.recipe_output) || 1;
+    // Retseptdagi xarajatlar (elektr, transport...): partiya summasi -> 1 dona uchun
+    const extras = (r.extras || []).map(x => ({ category: x.category, amount: num(x.amount), per_unit: Math.round(num(x.amount) / outQty) }));
+    const extraCost = Math.round(extras.reduce((a, x) => a + x.amount, 0) / outQty);
+    const overhead = Math.round(cost * oh.k), full = cost + extraCost + overhead;
     return {
-      id: r.id, name: r.name, price: num(r.price), currency: r.currency, has_image: r.has_image, sell_uzs: sell, items, cost, overhead, full_cost: full, overhead_pct: oh.pct,
-      output_qty: num(r.recipe_output) || 1, unit: r.unit || 'dona',
+      id: r.id, name: r.name, price: num(r.price), currency: r.currency, has_image: r.has_image, sell_uzs: sell, items, cost, extras, extra_cost: extraCost, overhead, full_cost: full, overhead_pct: oh.pct,
+      output_qty: outQty, unit: r.unit || 'dona',
       missing_price: items.some(i => i.price == null), has_recipe: items.length > 0,
       profit: sell - full, margin: sell > 0 ? Math.round((sell - full) / sell * 1000) / 10 : 0
     };
@@ -486,6 +496,11 @@ router.post('/make', adminOnly, async (req, res, next) => {
     const unit = PROD_UNITS.includes(req.body.unit) ? req.body.unit : 'dona';
     const image = req.body.image ? Buffer.from(String(req.body.image).split(',').pop(), 'base64') : null;
     const imageMime = image ? (req.body.image_mime || 'image/jpeg') : null;
+    const CATS = require('./expenses').CATS;
+    const extras = (Array.isArray(req.body.extras) ? req.body.extras : [])
+      .map(x => ({ category: CATS.includes(x.category) ? x.category : 'Boshqa', amount: Math.round(Number(x.amount) || 0) }))
+      .filter(x => x.amount !== 0);
+    if (extras.some(x => x.amount < 0 || x.amount > 1e12)) throw new Error('Xarajat summasini to\'g\'ri kiriting');
     const seen = new Set();
     for (const it of items) {
       if (!parseInt(it.material_id, 10) || !(Number(it.qty) > 0)) throw new Error('Xomashyo va miqdorni to\'g\'ri kiriting');
@@ -516,6 +531,8 @@ router.post('/make', adminOnly, async (req, res, next) => {
       await client.query('INSERT INTO product_materials (product_id, material_id, qty, qty_input, unit_input, loss_pct) VALUES ($1, $2, $3, $4, $5, $6)',
         [id, it.material_id, perUnit, Number(it.qty), unit, loss]);
     }
+    await client.query('DELETE FROM product_costs WHERE product_id = $1', [id]);
+    for (const x of extras) await client.query('INSERT INTO product_costs (product_id, category, amount_uzs) VALUES ($1, $2, $3)', [id, x.category, x.amount]);
     await client.query('COMMIT');
     res.json({ ok: true, id, product: (await loadRecipes(id))[0] });
   } catch (e) {
@@ -781,10 +798,12 @@ router.get('/finance/summary', adminOnly, async (req, res, next) => {
         coalesce((SELECT sum(amount_uzs) FROM dealer_payments), 0) AS s`)).rows[0];
     const pend = (await q(`SELECT count(*) AS n FROM material_receipts WHERE status = 'pricing'`)).rows[0];
     const oth = (await q(`SELECT coalesce(sum(amount_uzs), 0) AS s FROM expenses WHERE true ${expCond}`)).rows[0];
-    const income = num(sales.s), expense = num(mats.s) + num(sal.s) + num(oth.s);
+    const bc = (await q(`SELECT coalesce(sum(c.amount_uzs), 0) AS s FROM batch_costs c JOIN production_batches b ON b.id = c.batch_id WHERE true ${cond('b.created_at')}`)).rows[0];
+    const otherAll = num(oth.s) + num(bc.s);   // umumiy chiqimlar + retsept xarajatlari (elektr, transport...)
+    const income = num(sales.s), expense = num(mats.s) + num(sal.s) + otherAll;
     res.json({
       period, income, sales_count: num(sales.c),
-      expense, expense_materials: num(mats.s), expense_salary: num(sal.s), expense_other: num(oth.s),
+      expense, expense_materials: num(mats.s), expense_salary: num(sal.s), expense_other: otherAll,
       profit: income - expense,
       customers_debt: num(debt.s), dealers_debt: num(dealerDebt.s), pending_pricing: num(pend.n)
     });
@@ -815,6 +834,8 @@ router.get('/finance/details', adminOnly, async (req, res, next) => {
       WHERE t.type = 'oylik' ${cond('t.created_at')} ORDER BY t.id DESC LIMIT 200`)).rows;
     const expCond = period === 'today' ? `AND spent_on = ${TODAY}` : period === 'month' ? `AND spent_on >= ${MONTH_START}::date` : '';
     const others = (await q(`SELECT id, category, amount_uzs, note, to_char(spent_on, 'DD.MM.YYYY') AS t FROM expenses WHERE true ${expCond} ORDER BY spent_on DESC, id DESC LIMIT 200`)).rows;
+    const prodCosts = (await q(`SELECT c.category, sum(c.amount_uzs) AS s, count(DISTINCT c.batch_id) AS n
+      FROM batch_costs c JOIN production_batches b ON b.id = c.batch_id WHERE true ${cond('b.created_at')} GROUP BY c.category ORDER BY s DESC`)).rows;
     const recipes = new Map((await loadRecipes()).map(p => [p.id, p]));
     const products = sold.map(r => {
       const rc = recipes.get(r.product_id);
@@ -832,6 +853,7 @@ router.get('/finance/details', adminOnly, async (req, res, next) => {
       receipts: receipts.map(r => ({ id: r.id, dealer: r.dealer_name, total: r.total, t: r.t, items: r.items })),
       salaries: salaries.map(r => ({ id: r.id, name: r.name, amount: num(r.amount_uzs), note: r.note || '', t: r.t })),
       others: others.map(r => ({ id: r.id, category: r.category, amount: num(r.amount_uzs), note: r.note || '', t: r.t }))
+        .concat(prodCosts.map(r => ({ id: null, category: r.category, amount: num(r.s), note: 'Ishlab chiqarish (' + num(r.n) + ' partiya)', t: '' })))
     });
   } catch (e) { next(e); }
 });

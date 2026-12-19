@@ -322,6 +322,20 @@ async function initDb() {
       by_role TEXT NOT NULL DEFAULT 'admin',
       created_at TIMESTAMPTZ NOT NULL DEFAULT now()
     );
+    -- Mahsulot retseptidagi xarajatlar (elektr, transport...): bir partiya uchun summa
+    CREATE TABLE IF NOT EXISTS product_costs (
+      id SERIAL PRIMARY KEY,
+      product_id INT NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+      category TEXT NOT NULL,
+      amount_uzs BIGINT NOT NULL
+    );
+    -- Ishlab chiqarilgan partiyada haqiqatda yozilgan xarajatlar (Chiqimlar va moliyada ko'rinadi)
+    CREATE TABLE IF NOT EXISTS batch_costs (
+      id SERIAL PRIMARY KEY,
+      batch_id INT NOT NULL REFERENCES production_batches(id) ON DELETE CASCADE,
+      category TEXT NOT NULL,
+      amount_uzs BIGINT NOT NULL
+    );
     CREATE TABLE IF NOT EXISTS material_usage (
       id SERIAL PRIMARY KEY,
       material_id INT NOT NULL REFERENCES materials(id),

@@ -20,7 +20,13 @@ router.get('/expenses', adminOnly, async (req, res, next) => {
       FROM expenses WHERE spent_on >= $1::date AND spent_on < ($1::date + interval '1 month') ORDER BY spent_on DESC, id DESC`, [from])).rows;
     const byCat = {};
     for (const r of rows) byCat[r.category] = (byCat[r.category] || 0) + num(r.amount_uzs);
+    // Mahsulot retseptidagi xarajatlar (elektr, transport...) — ishlab chiqarilgan partiyalar bo'yicha
+    const prod = (await q(`SELECT c.category AS k, sum(c.amount_uzs) AS v, count(DISTINCT c.batch_id) AS n
+      FROM batch_costs c JOIN production_batches b ON b.id = c.batch_id
+      WHERE (b.created_at AT TIME ZONE '${TZ}')::date >= $1::date AND (b.created_at AT TIME ZONE '${TZ}')::date < ($1::date + interval '1 month')
+      GROUP BY c.category ORDER BY v DESC`, [from])).rows.map(r => ({ k: r.k, v: num(r.v), n: num(r.n) }));
     res.json({
+      prod_costs: prod, prod_total: prod.reduce((a, r) => a + r.v, 0),
       month, categories: CATS,
       total: rows.reduce((a, r) => a + num(r.amount_uzs), 0),
       in_cost_total: rows.filter(r => r.in_cost).reduce((a, r) => a + num(r.amount_uzs), 0),
@@ -60,4 +66,5 @@ router.put('/expenses/baseline', adminOnly, async (req, res, next) => {
   } catch (e) { next(e); }
 });
 
+router.CATS = CATS;
 module.exports = router;

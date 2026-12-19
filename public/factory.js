@@ -1,4 +1,4 @@
-/* ==========================================================
+﻿/* ==========================================================
    Ishlab chiqarish moduli (xomashyo, dilerlar, kirim, mahsulot yaratish,
    davomat, moliya) + omborchi / mijoz / diler sahifalari.
    app.js dan OLDIN yuklanadi; app.js global funksiyalari chaqiruv paytida ishlatiladi.
@@ -29,6 +29,7 @@ function fInit() {
   // Yangi bo'limlarni yon menyuga joylaymiz
   const at = k => ADMIN_TABS.findIndex(t => t[0] === k);
   ADMIN_TABS.splice(at('products') + 1, 0,
+    ['warehouse', 'Ombor', 'database', '#0EA5E9'],
     ['materials', 'Xomashyo', 'database', '#14B8A6'],
     ['dealers', 'Dilerlar', 'store', '#6366F1'],
     ['expenses', 'Chiqimlar', 'wallet', '#F97316']);
@@ -204,6 +205,10 @@ FTABS.expenses = async function (el) {
     '<span class="muted sm">Jami: <b>' + money(d.total) + '</b> · tannarxga kiradi: <b>' + money(d.in_cost_total) + '</b></span></div>' +
     (d.by_category.length ? '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">' +
       d.by_category.map(c => '<span class="badge b-info nodot">' + esc(c.k) + ': <b>' + fmt(c.v) + '</b></span>').join('') + '</div>' : '') +
+    (d.prod_costs && d.prod_costs.length ? '<div class="panel" style="margin-bottom:14px"><div class="p-head"><div class="p-head-l"><span class="ttl-ic">' + icon('sparkle') + '</span><div>' +
+      '<div class="p-title">Ishlab chiqarish xarajatlari</div><div class="p-sub">Mahsulot yaratishda belgilangan xarajatlar (elektr, transport...) — tayyorlangan partiyalar bo\'yicha, tannarxga allaqachon kiritilgan</div></div></div>' +
+      '<b class="num">' + money(d.prod_total) + '</b></div>' +
+      d.prod_costs.map(c => '<div class="li-row"><b>' + esc(c.k) + '</b><span class="muted sm">' + c.n + ' partiya</span><b class="num">' + fmt(c.v) + '</b></div>').join('') + '</div>' : '') +
     (d.items.length ? '<div class="table-wrap"><table class="table"><thead><tr><th>Sana</th><th>Turi</th><th>Izoh</th><th class="r">Summa</th><th>Tannarxda</th><th></th></tr></thead><tbody>' +
       d.items.map(x => '<tr><td class="sm">' + esc(x.date) + '</td><td><b>' + esc(x.category) + '</b></td><td class="muted sm">' + esc(x.note) + '</td>' +
         '<td class="r num"><b>' + fmt(x.amount) + '</b></td><td>' + (x.in_cost ? '<span class="badge b-ok">Ha</span>' : '<span class="badge b-warn">Yo\'q</span>') + '</td>' +
@@ -219,6 +224,63 @@ FTABS.expenses = async function (el) {
     if (!(await askModal("Chiqim o'chirilsinmi?", { okText: "O'chirish" }))) return;
     try { await api('/expenses/' + b.dataset.xdel, { method: 'DELETE' }); FTABS.expenses(el); } catch (e) { toast(e.message); }
   });
+};
+
+/* ==========================================================
+   OMBOR: xomashyo + tayyor mahsulot qoldig'i bir joyda
+   ========================================================== */
+let F_WH_Q = '', F_WH_SUB = 'all';
+FTABS.warehouse = async function (el) {
+  const [m, p] = await Promise.all([api('/materials'), api('/products')]);
+  const mats = m.materials;
+  const prods = p.products.filter(x => x.stock !== null);   // faqat ishlab chiqariladigan (retseptli) mahsulotlar
+  const LOW = 5;
+  const matVal = mats.reduce((s, x) => s + (x.price_uzs == null ? 0 : x.stock * x.price_uzs), 0);
+  const prodVal = prods.reduce((s, x) => s + Math.max(0, x.stock) * x.price_uzs, 0);
+  const matOut = mats.filter(x => x.stock <= 0), prodOut = prods.filter(x => x.stock <= 0);
+  const low = x => x.stock <= 0 ? '<span class="badge b-no nodot">Tugagan</span>' : x.stock <= LOW ? '<span class="badge b-warn nodot">Oz qolgan</span>' : '<span class="badge b-ok nodot">Yetarli</span>';
+  const cards = [
+    ['Xomashyo turi', mats.length, 'ta · qiymati ' + fmtShort(matVal) + ' so\'m'],
+    ['Tayyor mahsulot', prods.length, 'ta tur · qiymati ' + fmtShort(prodVal) + ' so\'m'],
+    ['Tugagan xomashyo', matOut.length, 'ta'],
+    ['Tugagan mahsulot', prodOut.length, 'ta']
+  ].map(c => '<div class="scard"><div class="sc-l">' + c[0] + '</div><div class="sc-v num">' + c[1] + '</div><div class="sc-s">' + c[2] + '</div></div>').join('');
+  el.innerHTML = pageHead('Ombor', 'Xomashyo va tayyor mahsulot qoldig\'i',
+    '<button class="btn ghost" id="whProdBtn" title="Tayyor mahsulotni omborga kirim qilish — retsept bo\'yicha granula (xomashyo) ombordan ayriladi">' + icon('sparkle', 's') + 'Mahsulot kirimi</button>' +
+    '<button class="btn" id="whRecBtn" title="Xomashyoni omborga kirim qilish">' + icon('download', 's') + 'Xomashyo kirimi</button>') +
+    '<div class="stat-cards">' + cards + '</div>' +
+    '<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:14px 0">' +
+    '<div class="seg" id="whSeg">' + [['all', 'Hammasi'], ['mat', 'Xomashyo'], ['prod', 'Tayyor mahsulot']].map(s => '<button data-s="' + s[0] + '" class="' + (F_WH_SUB === s[0] ? 'on' : '') + '">' + s[1] + '</button>').join('') + '</div>' +
+    '<input class="inp" id="whQ" placeholder="Qidirish…" value="' + esc(F_WH_Q) + '" style="max-width:240px"></div>' +
+    '<div id="whBody"></div>';
+  const draw = () => {
+    const k = F_WH_Q.trim().toLowerCase();
+    const f = a => a.filter(x => !k || x.name.toLowerCase().includes(k));
+    let h = '';
+    if (F_WH_SUB !== 'prod') {
+      const a = f(mats);
+      h += '<div class="panel" style="margin-bottom:14px"><div class="p-head"><div class="p-head-l"><span class="ttl-ic">' + icon('database') + '</span><div class="p-title">Xomashyo</div></div></div>' +
+        '<div class="table-wrap"><table class="table"><thead><tr><th>Nomi</th><th class="r">Qoldiq</th><th class="r">Narxi</th><th class="r">Qiymati</th><th>Holat</th></tr></thead><tbody>' +
+        (a.map(x => '<tr><td><b>' + esc(x.name) + '</b></td><td class="r num">' + fq(x.stock) + ' ' + esc(x.unit) + '</td>' +
+          '<td class="r num">' + (x.price_uzs == null ? '<span class="badge b-warn nodot">kiritilmagan</span>' : fmt(x.price_uzs)) + '</td>' +
+          '<td class="r num">' + (x.price_uzs == null ? '—' : fmt(x.stock * x.price_uzs)) + '</td><td>' + low(x) + '</td></tr>').join('')
+          || '<tr><td colspan="5"><div class="empty">Xomashyo topilmadi</div></td></tr>') + '</tbody></table></div></div>';
+    }
+    if (F_WH_SUB !== 'mat') {
+      const a = f(prods);
+      h += '<div class="panel"><div class="p-head"><div class="p-head-l"><span class="ttl-ic">' + icon('cart') + '</span><div class="p-title">Tayyor mahsulot</div></div></div>' +
+        '<div class="table-wrap"><table class="table"><thead><tr><th>Nomi</th><th class="r">Qoldiq</th><th class="r">Sotuv narxi</th><th class="r">Qiymati</th><th>Holat</th></tr></thead><tbody>' +
+        (a.map(x => '<tr><td><b>' + esc(x.name) + '</b></td><td class="r num">' + fq(x.stock) + ' ' + esc(x.unit) + '</td>' +
+          '<td class="r num">' + fmt(x.price_uzs) + '</td><td class="r num">' + fmt(Math.max(0, x.stock) * x.price_uzs) + '</td><td>' + low(x) + '</td></tr>').join('')
+          || '<tr><td colspan="5"><div class="empty">Retseptli mahsulot yo\'q. «Mahsulot yaratish» bo\'limida retsept tuzing.</div></td></tr>') + '</tbody></table></div></div>';
+    }
+    $('whBody').innerHTML = h;
+  };
+  draw();
+  $('whSeg').onclick = e => { const b = e.target.closest('[data-s]'); if (b) { F_WH_SUB = b.dataset.s; renderTab('warehouse'); } };
+  $('whQ').oninput = e => { F_WH_Q = e.target.value; draw(); };
+  $('whProdBtn').onclick = () => fProdForm(() => renderTab('warehouse'));
+  $('whRecBtn').onclick = () => fReceiptForm({ admin: true, onDone: () => renderTab('warehouse') });
 };
 
 /* ==========================================================
@@ -249,7 +311,7 @@ async function fProdForm(onDone) {
   let d;
   try { d = await api('/production/products'); } catch (e) { return toast(e.message); }
   if (!d.products.length) return toast('Avval «Mahsulot yaratish» bo\'limida retseptli mahsulot yarating');
-  openModal('<h3>Mahsulot tayyorlash</h3>' +
+  openModal('<h3>Mahsulot kirimi (tayyorlash)</h3><div class="muted sm">Tayyor mahsulot omborga kirim bo\'ladi, retsept bo\'yicha granula (xomashyo) ombordan avtomatik ayriladi.</div>' +
     '<label class="auth-lbl" style="margin-top:10px">Mahsulot<select class="inp" id="pdP">' + d.products.map(p => '<option value="' + p.id + '">' + esc(p.name) + '</option>').join('') + '</select></label>' +
     '<div id="pdBatch" style="margin-top:8px"></div>' +
     '<label class="auth-lbl" style="margin-top:10px">Necha dona / kg tayyorlandi<input class="inp" id="pdQ" inputmode="decimal" placeholder="Masalan: 20" autocomplete="off"></label>' +
@@ -277,7 +339,7 @@ async function fProdForm(onDone) {
   $('pdS').onclick = async () => {
     try {
       await api('/production', { method: 'POST', body: { product_id: +$('pdP').value, qty: fnum($('pdQ').value), note: $('pdN').value } });
-      closeModal(); toast('Xomashyo ombordan ayrildi', true); onDone();
+      closeModal(); toast('Mahsulot omborga kirim bo\'ldi, xomashyo ayrildi', true); onDone();
     } catch (e) { toast(e.message); }
   };
   setTimeout(() => $('pdQ').focus(), 50);
@@ -555,7 +617,7 @@ FTABS.make = async function (el) {
     (d.products.length ? '<div class="table-wrap"><table class="table"><thead><tr><th>Mahsulot</th><th>Tarkibi</th><th class="r">Tannarx</th><th class="r">Sotuv narxi</th><th class="r">Foyda</th><th></th></tr></thead><tbody>' +
       d.products.map(p => '<tr><td><b>' + esc(p.name) + '</b></td>' +
         '<td class="muted sm">' + (p.has_recipe ? p.items.map(i => esc(i.name) + ' ' + fq(i.qty) + ' ' + esc(i.unit)).join(', ') : '<span class="badge b-warn nodot">retsept yo\'q</span>') + '</td>' +
-        '<td class="r num">' + (p.has_recipe ? '<b>' + fmt(p.full_cost) + '</b>' + '<div class="sub muted">xomashyo ' + fmt(p.cost) + ' + chiqim ' + fmt(p.overhead) + '</div>' + (p.missing_price ? ' <span title="Ba\'zi xomashyo narxi kiritilmagan" style="color:var(--warning-strong)">⚠</span>' : '') : '—') + '</td>' +
+        '<td class="r num">' + (p.has_recipe ? '<b>' + fmt(p.full_cost) + '</b>' + '<div class="sub muted">xomashyo ' + fmt(p.cost) + (p.extra_cost ? ' + xarajat ' + fmt(p.extra_cost) : '') + ' + chiqim ' + fmt(p.overhead) + '</div>' + (p.missing_price ? ' <span title="Ba\'zi xomashyo narxi kiritilmagan" style="color:var(--warning-strong)">⚠</span>' : '') : '—') + '</td>' +
         '<td class="r num">' + fmt(p.sell_uzs) + '</td>' +
         '<td class="r num">' + (p.has_recipe ? '<b style="color:' + (p.profit >= 0 ? 'var(--success-strong)' : 'var(--danger-strong)') + '">' + fmt(p.profit) + '</b><div class="sub muted">' + p.margin + '%</div>' : '—') + '</td>' +
         '<td><button class="icon-btn sm flat" data-edit="' + p.id + '" aria-label="Tahrirlash">' + icon('edit', 's') + '</button></td></tr>').join('') +
@@ -581,7 +643,10 @@ async function fProductForm(p) {
   let ohPct = 0;
   try { ohPct = (await api('/expenses')).rate.pct || 0; } catch (e) { /* chiqim ulushi yo'q */ }
   const st = { id: p ? p.id : null, image: null, unit: p && p.unit ? p.unit : 'dona', currency: p && p.currency ? p.currency : 'UZS',
-    rows: p && p.items.length ? p.items.map(i => ({ material_id: String(i.material_id), qty: String(i.qty_input), unit: i.unit_input, loss: i.loss_pct ? String(i.loss_pct) : '' })) : [{ material_id: '', qty: '', unit: '', loss: '' }] };
+    rows: p && p.items.length ? p.items.map(i => ({ material_id: String(i.material_id), qty: String(i.qty_input), unit: i.unit_input, loss: i.loss_pct ? String(i.loss_pct) : '' })) : [{ material_id: '', qty: '', unit: '', loss: '' }],
+    // Qo'shimcha xarajatlar (elektr, transport...): bir partiya uchun summa
+    ex: p && p.extras ? p.extras.map(x => ({ category: x.category, amount: String(x.amount) })) : [] };
+  const exSum = () => st.ex.reduce((a, x) => a + fnum(x.amount), 0);
   const mat = id => mats.find(x => x.id === +id);
   // Qator narxi: butun partiya uchun, poterya hisobga olingan holda
   const lineCost = r => { const m = mat(r.material_id); return m && m.price_uzs != null ? fnum(r.qty) * fUnitFactor(m.unit, r.unit) * (1 + fnum(r.loss) / 100) * m.price_uzs : 0; };
@@ -594,9 +659,9 @@ async function fProductForm(p) {
   const calc = () => {
     const out = outQty(), b = Math.round(batchCost()), one = Math.round(b / out), s = Math.round(sellUzs());
     $('pfBatch').textContent = fmt(b);
-    const oh = Math.round(one * ohPct / 100), full = one + oh;
+    const oh = Math.round(one * ohPct / 100), ex = Math.round(exSum() / out), full = one + ex + oh;
     $('pfCost').textContent = fmt(full);
-    $('pfCostSub').textContent = ohPct ? 'xomashyo ' + fmt(one) + ' + chiqim ' + fmt(oh) + ' (' + String(ohPct).replace('.', ',') + '%)' : '';
+    $('pfCostSub').textContent = 'xomashyo ' + fmt(one) + (ex ? ' + xarajat ' + fmt(ex) : '') + (ohPct ? ' + chiqim ' + fmt(oh) + ' (' + String(ohPct).replace('.', ',') + '%)' : '');
     $('pfProfit').textContent = fmt(s - full);
     $('pfProfit').style.color = s - full >= 0 ? 'var(--success-strong)' : 'var(--danger-strong)';
     $('pfWarn').hidden = !missing();
@@ -624,6 +689,11 @@ async function fProductForm(p) {
     '<span class="num sm" id="pfLine' + i + '" style="width:84px;text-align:right"></span>' +
     (st.rows.length > 1 ? '<button class="icon-btn sm flat danger" data-rm="' + i + '" aria-label="Olib tashlash">' + icon('x', 's') + '</button>' : '<span style="width:34px"></span>') + '</div>').join('');
   const drawRows = () => { $('pfRows').innerHTML = rowsHtml(); calc(); };
+  const exHtml = () => st.ex.map((x, i) =>
+    '<div style="display:flex;gap:6px;align-items:center"><select class="inp" data-xc="' + i + '" style="flex:1;min-width:0">' + EXP_CATS.map(c => opt(c, c, x.category)).join('') + '</select>' +
+    '<input class="inp" data-xa="' + i + '" inputmode="numeric" placeholder="Summa (so\'m, bir partiya)" value="' + esc(x.amount) + '" style="flex:1;min-width:0">' +
+    '<button class="icon-btn sm flat danger" data-xrm="' + i + '" aria-label="Olib tashlash">' + icon('x', 's') + '</button></div>').join('');
+  const drawEx = () => { $('pfEx').innerHTML = exHtml(); calc(); };
 
   openModal('<h3>' + icon('sparkle') + (st.id ? 'Mahsulotni tahrirlash' : 'Mahsulot yaratish') + '</h3>' +
     '<label class="auth-lbl">Mahsulot nomi<input class="inp" id="pfName" value="' + esc(p ? p.name : '') + '" placeholder="Masalan: Pechenye"></label>' +
@@ -634,6 +704,10 @@ async function fProductForm(p) {
     '<div class="muted sm" style="display:flex;gap:6px;padding:0 2px 4px"><span style="flex:2">Xomashyo</span><span style="flex:1">Miqdor</span><span style="width:80px">Birlik</span><span style="width:84px">Poterya %</span><span style="width:84px;text-align:right">Summa</span><span style="width:34px"></span></div>' +
     '<div id="pfRows" style="display:flex;flex-direction:column;gap:8px"></div>' +
     '<button class="btn ghost sm" id="pfAdd" style="margin-top:8px">' + icon('plus', 's') + 'Xomashyo qo\'shish</button>' +
+    '<div class="p-title" style="margin:16px 0 4px">Qo\'shimcha xarajatlar (bir partiya) <span class="muted sm" style="font-weight:400">— ixtiyoriy</span></div>' +
+    '<div class="muted sm" style="margin-bottom:8px">Elektr, transport, gaz va boshqa xarajatlar. Tannarxga qo\'shiladi va mahsulot tayyorlanganda «Chiqimlar»da shu turlar bo\'yicha ko\'rinadi. Bu xarajatni «Chiqimlar»da alohida ham yozsangiz — ikki marta hisoblanmasin.</div>' +
+    '<div id="pfEx" style="display:flex;flex-direction:column;gap:8px"></div>' +
+    '<button class="btn ghost sm" id="pfExAdd" style="margin-top:8px">' + icon('plus', 's') + 'Xarajat qo\'shish</button>' +
     '<div id="pfWarn" class="muted sm" style="color:var(--warning-strong);margin-top:8px" hidden>⚠ Ba\'zi xomashyo narxi kiritilmagan — tannarx to\'liq emas. Narxni «Xomashyo» bo\'limida kiriting.</div>' +
     '<div style="display:flex;gap:10px;margin-top:14px;flex-wrap:wrap">' +
     '<label class="auth-lbl" style="flex:1;min-width:200px">Shu partiyadan qancha mahsulot chiqadi<span style="display:flex;gap:6px"><input class="inp" id="pfOut" inputmode="decimal" value="' + esc(p ? p.output_qty : 1) + '" placeholder="Masalan: 40" style="flex:1;min-width:0">' +
@@ -645,9 +719,13 @@ async function fProductForm(p) {
     '<div class="scard"><div class="sc-l" id="pfLblCost">Tannarx (1 dona)</div><div class="sc-v num" id="pfCost">0</div><div class="sc-s" id="pfCostSub"></div></div>' +
     '<div class="scard"><div class="sc-l" id="pfLblProfit">Foyda (1 dona)</div><div class="sc-v num" id="pfProfit">0</div></div></div>' +
     '<div class="modal-btns"><button class="btn ghost" id="pfNo">Bekor qilish</button><button class="btn" id="pfYes">Saqlash</button></div>', true);
-  drawRows();
+  drawRows(); drawEx();
 
   $('pfNo').onclick = closeModal;
+  $('pfExAdd').onclick = () => { st.ex.push({ category: 'Elektr', amount: '' }); drawEx(); };
+  $('pfEx').onchange = e => { if (e.target.dataset.xc !== undefined) st.ex[+e.target.dataset.xc].category = e.target.value; };
+  $('pfEx').oninput = e => { if (e.target.dataset.xa !== undefined) { st.ex[+e.target.dataset.xa].amount = e.target.value; calc(); } };
+  $('pfEx').onclick = e => { const b = e.target.closest('[data-xrm]'); if (b) { st.ex.splice(+b.dataset.xrm, 1); drawEx(); } };
   $('pfAdd').onclick = () => { st.rows.push({ material_id: '', qty: '', unit: '', loss: '' }); drawRows(); const q = $('pfRows').querySelector('[data-m="' + (st.rows.length - 1) + '"]'); if (q) q.focus(); };
   $('pfPrice').oninput = calc; $('pfOut').oninput = calc;
   $('pfUnit').onchange = () => { st.unit = $('pfUnit').value; calc(); };
@@ -671,7 +749,7 @@ async function fProductForm(p) {
   $('pfYes').onclick = async () => {
     const items = st.rows.filter(r => r.material_id).map(r => ({ material_id: +r.material_id, qty: fnum(r.qty), unit: r.unit, loss_pct: fnum(r.loss) }));
     try {
-      await api('/make', { method: 'POST', body: { id: st.id, name: $('pfName').value, price: fnum($('pfPrice').value), currency: st.currency, unit: st.unit, output_qty: outQty(), items, image: st.image || undefined, image_mime: st.image ? 'image/jpeg' : undefined } });
+      await api('/make', { method: 'POST', body: { id: st.id, name: $('pfName').value, price: fnum($('pfPrice').value), currency: st.currency, unit: st.unit, output_qty: outQty(), items, extras: st.ex.map(x => ({ category: x.category, amount: fnum(x.amount) })), image: st.image || undefined, image_mime: st.image ? 'image/jpeg' : undefined } });
       closeModal(); toast('Mahsulot saqlandi', true); renderTab(ADMIN_TAB);
     } catch (e) { toast(e.message); }
   };
