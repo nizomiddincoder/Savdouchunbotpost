@@ -53,6 +53,10 @@ router.post('/register-customer', async (req, res, next) => {
     const ex = (await client.query(
       `SELECT id, name, web_pin_hash FROM customers
         WHERE right(regexp_replace(coalesce(phone, ''), '\\D', '', 'g'), length($1)) = $1 LIMIT 1`, [key])).rows[0];
+    const dl = (await client.query(
+      `SELECT 1 FROM dealers WHERE is_deleted = false
+        AND right(regexp_replace(coalesce(phone, ''), '\\D', '', 'g'), length($1)) = $1 LIMIT 1`, [key])).rows[0];
+    if (dl) throw new Error('Bu raqam diler sifatida ro\'yxatdan o\'tgan. Diler hisobiga Telegram bot orqali kiring');
     if (ex) {
       if (!ex.web_pin_hash) throw new Error('Bu raqam do\'kon bazasida bor. Kabinetga do\'kon yuborgan havola (bot) orqali kiring yoki xodimga murojaat qiling');
       const pin = String(req.body.pin || '');

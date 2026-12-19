@@ -1,6 +1,7 @@
 const { q, getSettings } = require('./db');
 const { sign } = require('./auth');
 const { toggleAttendance, markAttendance, hhmm } = require('./attendance');
+const { phoneKey, findByPhone } = require('./customers');
 
 let started = false;
 let botUsername = process.env.BOT_USERNAME || '';
@@ -226,41 +227,78 @@ async function handleStart(m, payload) {
       await sign({ role: 'dealer', id: dl.id, name: dl.name }), '📦 Kirimlar va hisob');
   }
   const c = await ensureCustomer(m.from || {}, chatId);
-  return sendPortal(chatId,
+  // Admin keyinroq shu raqamni diler qilib kiritgan bo'lsa — avtomatik diler hisobiga o'tadi
+  const cp = (await q('SELECT phone FROM customers WHERE id = $1', [c.id])).rows[0];
+  if (cp && cp.phone) { const dl2 = await findDealerByPhone(cp.phone); if (dl2) return linkDealer(chatId, dl2); }
+  await sendPortal(chatId,
     `Assalomu alaykum, ${c.name}! ${c.isNew ? 'Siz mijozlar ro\'yxatiga qo\'shildingiz 🎉\n' : ''}\nXaridlaringiz va hisobingizni ko'rish uchun tugmani bosing 👇`,
-    await sign({ role: 'customer', id: c.id, name: c.name }), '🛍️ Mening xaridlarim',
-    [{ text: '🚚 Men diler (xomashyo yetkazib beraman)', callback_data: 'role_dealer' }]);
+    await sign({ role: 'customer', id: c.id, name: c.name }), '🛍️ Mening xaridlarim');
+  if (!cp || !cp.phone) {
+    return tg('sendMessage', { chat_id: chatId, text: '📱 Ro\'yxatdan o\'tishni yakunlash uchun telefon raqamingizni yuboring (pastdagi tugma). Agar siz diler bo\'lsangiz, hisobingiz raqam bo\'yicha avtomatik ochiladi.', reply_markup: CONTACT_KB });
+  }
 }
 
-// Diler botdan o'zi ro'yxatdan o'tadi: xaridor yozuvi (agar xaridi bo'lmasa) dilerga aylanadi, egasiga xabar boradi
-async function registerDealer(from, chatId) {
+// Telefon raqami bo'yicha diler izlash (admin dilerni raqami bilan kiritgan bo'ladi)
+async function findDealerByPhone(phone) {
+  const key = phoneKey(phone);
+  if (key.length < 9) return null;
+  return (await q(`SELECT id, name FROM dealers WHERE is_deleted = false
+    AND right(regexp_replace(coalesce(phone, ''), '\\D', '', 'g'), length($1)) = $1 LIMIT 1`, [key])).rows[0] || null;
+}
+
+// Avtomatik yaratilgan bo'sh xaridor yozuvi (xarid, qarz, to'lov yo'q) — o'chiriladi
+const dropEmptyCustomer = chat => q(`DELETE FROM customers WHERE tg_chat_id = $1 AND debt_uzs = 0
+  AND NOT EXISTS (SELECT 1 FROM sales s WHERE s.customer_id = customers.id)
+  AND NOT EXISTS (SELECT 1 FROM customer_payments p WHERE p.customer_id = customers.id)`, [chat]);
+
+// Diler telefon raqami bo'yicha topildi — shu Telegram hisobi diler hisobiga bog'lanadi
+async function linkDealer(chatId, d) {
   const chat = String(chatId);
-  const ex = (await q('SELECT id, name FROM dealers WHERE tg_chat_id = $1 AND is_deleted = false', [chat])).rows[0];
-  if (ex) return { ...ex, isNew: false };
-  const name = [from.first_name, from.last_name].filter(Boolean).join(' ').trim() || from.username || 'Diler';
-  const tok = require('crypto').randomBytes(12).toString('hex');
-  const d = (await q(`INSERT INTO dealers (name, tg_token, tg_chat_id, source) VALUES ($1, $2, $3, 'bot') RETURNING id, name`, [name, tok, chat])).rows[0];
-  // Avtomatik yaratilgan xaridor yozuvi — agar hech narsa xarid qilmagan bo'lsa — o'chiriladi
-  await q(`DELETE FROM customers WHERE tg_chat_id = $1 AND debt_uzs = 0
-    AND NOT EXISTS (SELECT 1 FROM sales s WHERE s.customer_id = customers.id)
-    AND NOT EXISTS (SELECT 1 FROM customer_payments p WHERE p.customer_id = customers.id)`, [chat]);
-  notifyAdmin('🚚 Yangi diler botdan ro\'yxatdan o\'tdi: ' + d.name + (from.username ? ' (@' + from.username + ')' : '') + '\nDilerlar bo\'limida ko\'rishingiz va telefon/ismini to\'g\'rilashingiz mumkin.').catch(() => {});
-  return { ...d, isNew: true };
-}
-
-async function handleCallback(cb) {
-  const chatId = cb.message && cb.message.chat && cb.message.chat.id;
-  tg('answerCallbackQuery', { callback_query_id: cb.id }).catch(() => {});
-  if (!chatId || cb.data !== 'role_dealer') return;
-  const emp = (await q('SELECT 1 FROM sellers WHERE tg_chat_id = $1 AND is_system = false', [String(chatId)])).rows[0];
-  if (emp) return tg('sendMessage', { chat_id: chatId, text: 'ℹ️ Siz xodim sifatida ulangansiz — diler bo\'la olmaysiz.' });
-  const d = await registerDealer(cb.from || {}, chatId);
-  return sendPortal(chatId, `Assalomu alaykum, ${d.name}! ${d.isNew ? 'Siz diler sifatida ro\'yxatdan o\'tdingiz ✅\n' : ''}\nSizga yetkazgan xomashyolaringiz va hisob-kitoblar haqida shu yerda xabar olasiz.`,
+  await q('UPDATE dealers SET tg_chat_id = $1 WHERE id = $2', [chat, d.id]);
+  await dropEmptyCustomer(chat);
+  return sendPortal(chatId, `Assalomu alaykum, ${d.name}! Siz diler sifatida tizimga kirdingiz ✅\n\nYetkazgan xomashyolaringiz va hisob-kitoblaringizni shu yerda ko'rasiz.`,
     await sign({ role: 'dealer', id: d.id, name: d.name }), '📦 Kirimlar va hisob');
 }
 
+const CONTACT_KB = { keyboard: [[{ text: '📱 Telefon raqamni yuborish', request_contact: true }]], resize_keyboard: true, one_time_keyboard: true };
+
+// Foydalanuvchi telefon raqamini yubordi: diler bo'lsa — diler hisobi, aks holda xaridor sifatida ro'yxatdan o'tadi
+async function handleContact(m) {
+  const chatId = m.chat.id, chat = String(chatId), ct = m.contact;
+  if (!ct || String(ct.user_id) !== String(m.from && m.from.id)) {
+    return tg('sendMessage', { chat_id: chatId, text: '❌ Faqat o\'zingizning raqamingizni yuboring (pastdagi tugma orqali).', reply_markup: CONTACT_KB });
+  }
+  const phone = '+' + String(ct.phone_number || '').replace(/\D/g, '');
+  const d = await findDealerByPhone(phone);
+  if (d) { await tg('sendMessage', { chat_id: chatId, text: '✅ Raqamingiz qabul qilindi', reply_markup: { remove_keyboard: true } }); return linkDealer(chatId, d); }
+  const c = await ensureCustomer(m.from || {}, chatId);
+  const { pool } = require('./db');
+  const other = await findByPhone(pool, phone, c.id);
+  if (other) {
+    const o = (await q('SELECT id, name, tg_chat_id FROM customers WHERE id = $1', [other.id])).rows[0];
+    if (o && !o.tg_chat_id) {
+      // Bu raqam do'kon bazasida bor (sotuvchi kiritgan) — shu xaridor hisobiga bog'lanadi
+      await dropEmptyCustomer(chat);
+      await q('UPDATE customers SET tg_chat_id = $1, tg_username = $2 WHERE id = $3', [chat, (m.from && m.from.username) || null, o.id]);
+      await tg('sendMessage', { chat_id: chatId, text: '✅ Raqamingiz qabul qilindi', reply_markup: { remove_keyboard: true } });
+      return sendPortal(chatId, `Assalomu alaykum, ${o.name}! Xaridlaringiz va hisobingizni ko'rish uchun tugmani bosing 👇`,
+        await sign({ role: 'customer', id: o.id, name: o.name }), '🛍️ Mening xaridlarim');
+    }
+    return tg('sendMessage', { chat_id: chatId, text: 'ℹ️ Bu raqam boshqa hisobga bog\'langan. Do\'kon xodimiga murojaat qiling.', reply_markup: { remove_keyboard: true } });
+  }
+  await q('UPDATE customers SET phone = $1 WHERE id = $2', [phone, c.id]);
+  await tg('sendMessage', { chat_id: chatId, text: '✅ Ro\'yxatdan o\'tdingiz', reply_markup: { remove_keyboard: true } });
+  return sendPortal(chatId, `Assalomu alaykum, ${c.name}! Xaridlaringiz va hisobingizni ko'rish uchun tugmani bosing 👇`,
+    await sign({ role: 'customer', id: c.id, name: c.name }), '🛍️ Mening xaridlarim');
+}
+
+async function handleCallback(cb) {
+  tg('answerCallbackQuery', { callback_query_id: cb.id }).catch(() => {});
+}
+
 async function handleMessage(m) {
-  const text = m.text.trim();
+  if (m.contact) return handleContact(m);
+  const text = (m.text || '').trim();
   if (text.startsWith('/id')) return tg('sendMessage', { chat_id: m.chat.id, text: 'Chat ID: ' + m.chat.id });
   // Egasi: /admin <parol> — xabarlar shu chatga keladi
   if (text.startsWith('/admin')) {
@@ -296,7 +334,7 @@ function initBot() {
           offset = u.update_id + 1;
           if (u.callback_query) { handleCallback(u.callback_query).catch(e => console.error('bot callback:', e.message)); continue; }
           const m = u.message;
-          if (!m || !m.text || m.chat.type !== 'private' && !m.text.startsWith('/id')) continue;
+          if (!m || (!m.text && !m.contact) || (m.chat.type !== 'private' && !(m.text || '').startsWith('/id'))) continue;
           handleMessage(m).catch(e => console.error('bot xabar:', e.message));
         }
       } catch (e) {
