@@ -1,5 +1,5 @@
 const router = require('express').Router();
-const ExcelJS = require('exceljs');
+const ExcelJS = { Workbook: function () { return new (require('exceljs').Workbook)(...arguments); } }; // sekin yuklanadi — faqat Excel kerak bo'lganda
 const { q, pool, getSettings } = require('../db');
 const { middleware } = require('../auth');
 

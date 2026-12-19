@@ -1,6 +1,6 @@
 /* Davomat QR kodi uchun bitta A4 sahifali PDF (vektor QR, qo'shimcha kutubxonasiz).
    Faqat Helvetica (lotin harflari) ishlatiladi. */
-const QRCode = require('qrcode');
+const QRCode = { create: (...a) => require('qrcode').create(...a) };
 
 // Helvetica AFM kengliklari (1000 birlik / em). Noma'lum belgi = 556.
 const W_REG = { ' ': 278, '.': 278, ',': 278, ':': 278, '-': 333, "'": 191, '(': 333, ')': 333, '/': 278, '@': 1015, '_': 556, '!': 278, '?': 556,

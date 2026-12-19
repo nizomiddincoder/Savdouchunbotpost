@@ -4,7 +4,10 @@ const crypto = require('crypto');
 const local = !process.env.DATABASE_URL || /localhost|127\.0\.0\.1/.test(process.env.DATABASE_URL);
 const pool = new Pool({
   connectionString: process.env.DATABASE_URL,
-  ssl: local ? false : { rejectUnauthorized: false }
+  ssl: local ? false : { rejectUnauthorized: false },
+  max: +process.env.PG_POOL_MAX || 8,          // kam ulanish = kam xotira (Railway)
+  idleTimeoutMillis: 30000,
+  connectionTimeoutMillis: 10000
 });
 
 const q = (text, params) => pool.query(text, params);
@@ -337,6 +340,19 @@ async function initDb() {
       check_out TIMESTAMPTZ
     );
     CREATE INDEX IF NOT EXISTS attendance_idx ON attendance (seller_id, work_date);
+    CREATE INDEX IF NOT EXISTS sales_created_idx ON sales (created_at);
+    CREATE INDEX IF NOT EXISTS sales_customer_idx ON sales (customer_id);
+    CREATE INDEX IF NOT EXISTS sales_seller_idx ON sales (seller_id);
+    CREATE INDEX IF NOT EXISTS sale_items_sale_idx ON sale_items (sale_id);
+    CREATE INDEX IF NOT EXISTS sale_items_product_idx ON sale_items (product_id);
+    CREATE INDEX IF NOT EXISTS material_usage_mat_idx ON material_usage (material_id, created_at);
+    CREATE INDEX IF NOT EXISTS prod_batches_prod_idx ON production_batches (product_id);
+    CREATE INDEX IF NOT EXISTS mri_receipt_idx ON material_receipt_items (receipt_id);
+    CREATE INDEX IF NOT EXISTS mri_material_idx ON material_receipt_items (material_id);
+    CREATE INDEX IF NOT EXISTS mreceipts_dealer_idx ON material_receipts (dealer_id);
+    CREATE INDEX IF NOT EXISTS dealer_pay_idx ON dealer_payments (dealer_id);
+    CREATE INDEX IF NOT EXISTS customers_tg_idx ON customers (tg_chat_id);
+    CREATE INDEX IF NOT EXISTS customers_phone_idx ON customers (phone);
   `);
   await q(`ALTER TABLE sellers ADD COLUMN IF NOT EXISTS tg_token TEXT`);
   await q(`UPDATE sellers SET tg_token = md5(random()::text || id::text || clock_timestamp()::text) WHERE tg_token IS NULL`);

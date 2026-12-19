@@ -30,9 +30,80 @@ const { startPinRecovery } = require('./src/pin-view');
 const { initWs } = require('./src/ws');
 
 const app = express();
-app.use(express.static(path.join(__dirname, 'public')));
+app.disable('x-powered-by');
+app.set('etag', 'weak');
 
-app.get('/davomat', (req, res) => res.sendFile(path.join(__dirname, 'public', 'davomat.html')));
+// Xavfsizlik sarlavhalari (iframe cheklovi yo'q — Telegram Web App ichida ochiladi)
+app.use((req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'same-origin');
+  if (req.headers['x-forwarded-proto'] === 'https') res.setHeader('Strict-Transport-Security', 'max-age=15552000');
+  next();
+});
+
+// ===== Siqish (brotli/gzip) — trafik va yuklanish vaqti 4-6 baravar kamayadi =====
+const zlib = require('zlib');
+const COMPRESSIBLE = /^(application\/json|text\/|application\/javascript|image\/svg)/;
+app.use((req, res, next) => {
+  if (!req.url.startsWith('/api') || req.url.startsWith('/api/backup')) return next();
+  const ae = String(req.headers['accept-encoding'] || '');
+  const enc = /\bbr\b/.test(ae) ? 'br' : /\bgzip\b/.test(ae) ? 'gzip' : null;
+  if (!enc) return next();
+  const send = res.send.bind(res);
+  res.send = function (body) {
+    const ct = String(res.getHeader('Content-Type') || '');
+    if (res.headersSent || res.getHeader('Content-Encoding') || !COMPRESSIBLE.test(ct)) return send(body);
+    const buf = Buffer.isBuffer(body) ? body : Buffer.from(typeof body === 'string' ? body : String(body), 'utf8');
+    if (buf.length < 1024) return send(body);
+    const out = enc === 'br'
+      ? zlib.brotliCompressSync(buf, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 4 } })
+      : zlib.gzipSync(buf, { level: 6 });
+    res.setHeader('Content-Encoding', enc);
+    res.setHeader('Vary', 'Accept-Encoding');
+    return send(out);
+  };
+  next();
+});
+
+// ===== Statik fayllar: xotirada oldindan siqilgan, ETag + keshlash =====
+const PUBLIC = path.join(__dirname, 'public');
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'application/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.ico': 'image/x-icon', '.json': 'application/json' };
+const STATIC = new Map();
+function loadStatic() {
+  for (const f of fs.readdirSync(PUBLIC)) {
+    const full = path.join(PUBLIC, f), ext = path.extname(f).toLowerCase();
+    if (!fs.statSync(full).isFile() || !MIME[ext]) continue;
+    const raw = fs.readFileSync(full);
+    const text = /^(\.html|\.js|\.css|\.svg|\.json)$/.test(ext);
+    STATIC.set('/' + f, {
+      type: MIME[ext], raw,
+      br: text ? zlib.brotliCompressSync(raw, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 9 } }) : null,
+      gz: text ? zlib.gzipSync(raw, { level: 9 }) : null,
+      etag: '"' + require('crypto').createHash('md5').update(raw).digest('hex').slice(0, 16) + '"'
+    });
+  }
+}
+loadStatic();
+app.use((req, res, next) => {
+  if (req.method !== 'GET' && req.method !== 'HEAD') return next();
+  let p = req.path === '/' ? '/index.html' : req.path;
+  if (p === '/davomat') p = '/davomat.html';
+  const f = STATIC.get(p);
+  if (!f) return next();
+  res.setHeader('Content-Type', f.type);
+  res.setHeader('ETag', f.etag);
+  // ?v=... bilan versiyalangan js/css — uzoq keshlanadi; html — har safar tekshiriladi
+  res.setHeader('Cache-Control', p.endsWith('.html') ? 'no-cache' : (req.query.v ? 'public, max-age=31536000, immutable' : 'public, max-age=3600'));
+  if (req.headers['if-none-match'] === f.etag) return res.status(304).end();
+  const ae = String(req.headers['accept-encoding'] || '');
+  let body = f.raw;
+  if (f.br && /\bbr\b/.test(ae)) { body = f.br; res.setHeader('Content-Encoding', 'br'); }
+  else if (f.gz && /\bgzip\b/.test(ae)) { body = f.gz; res.setHeader('Content-Encoding', 'gzip'); }
+  res.setHeader('Vary', 'Accept-Encoding');
+  res.setHeader('Content-Length', body.length);
+  res.end(req.method === 'HEAD' ? undefined : body);
+});
+app.use(express.static(PUBLIC));   // zaxira: xotirada yo'q fayllar uchun
 
 // Healthcheck — baza holatisiz ham javob beradi (Railway servisni tirik deb ko'radi)
 app.get('/api/health', (req, res) => res.json({ ok: true, db_ready: isDbReady(), time: new Date().toISOString() }));

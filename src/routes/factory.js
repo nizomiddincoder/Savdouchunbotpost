@@ -2,7 +2,7 @@
    omborchilar, davomat (QR) va oylik hisobi, moliya xulosasi, mijoz/diler sahifalari */
 const router = require('express').Router();
 const crypto = require('crypto');
-const QRCode = require('qrcode');
+const QRCode = { toString: (...a) => require('qrcode').toString(...a) };
 const { pool, q, getSettings } = require('../db');
 const { middleware, hashPin } = require('../auth');
 const bot = require('../bot');
