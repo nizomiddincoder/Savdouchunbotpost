@@ -13,7 +13,7 @@ router.use(express.json({ limit: '120mb' }));
 const TABLES = [
   { name: 'sellers', columns: ['id', 'name', 'pin_hash', 'is_active', 'created_at', 'phone', 'pin_view', 'is_system', 'salary_amount', 'salary_currency', 'hired_at', 'tg_chat_id', 'salary_seen_at', 'tg_token'] },
   { name: 'products', columns: ['id', 'name', 'price', 'currency', 'image', 'image_mime', 'created_by', 'created_at', 'is_deleted', 'recipe_output'], binary: ['image'] },
-  { name: 'customers', columns: ['id', 'name', 'phone', 'first_seller_id', 'created_at', 'debt_uzs', 'tg_chat_id', 'tg_username'] },
+  { name: 'customers', columns: ['id', 'name', 'phone', 'first_seller_id', 'created_at', 'debt_uzs', 'tg_chat_id', 'tg_username', 'web_pin_hash'] },
   { name: 'sales', columns: ['id', 'seller_id', 'customer_id', 'customer_name', 'total_uzs', 'usd_rate', 'is_cancelled', 'cancelled_by', 'cancelled_at', 'cancel_reason', 'reprint_count', 'created_at', 'payment_method', 'old_debt_uzs', 'receipt_script', 'due_date'] },
   { name: 'sale_items', columns: ['id', 'sale_id', 'product_id', 'product_name', 'qty', 'price_orig', 'currency', 'price_uzs', 'line_total_uzs', 'base_price_uzs', 'orig_qty'] },
   { name: 'sale_returns', columns: ['id', 'sale_id', 'sale_item_id', 'product_name', 'qty', 'amount_uzs', 'by_name', 'reason', 'created_at'] },

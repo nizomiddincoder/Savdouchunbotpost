@@ -32,6 +32,45 @@ router.post('/login-pin', async (req, res, next) => {
   } catch (e) { next(e); }
 });
 
+/* Xaridor o'zi ro'yxatdan o'tadi: ism + telefon. Yangi bo'lsa kabinet ochiladi va 4 xonali PIN beriladi,
+   qaytib kirganda shu telefon + PIN so'raladi (telefon raqamini bilgan begona odam ma'lumotni ko'rmasligi uchun). */
+const regTries = new Map();
+function regLimited(ip) {
+  const now = Date.now(), r = regTries.get(ip);
+  if (!r || now > r.until) { regTries.set(ip, { n: 1, until: now + 60 * 60 * 1000 }); return false; }
+  return ++r.n > 12;
+}
+router.post('/register-customer', async (req, res, next) => {
+  const { cleanName, cleanPhone, phoneKey, createCustomer } = require('../customers');
+  const { pool } = require('../db');
+  const client = await pool.connect();
+  try {
+    if (tooMany(req.ip) || regLimited(req.ip)) throw new Error('Juda ko\'p urinish. Birozdan keyin qayta urining');
+    const name = cleanName(req.body.name);
+    const phone = cleanPhone(req.body.phone, true);
+    const key = phoneKey(phone);
+    if (key.length < 9) throw new Error('Telefon raqamni to\'liq kiriting (masalan: 901234567)');
+    const ex = (await client.query(
+      `SELECT id, name, web_pin_hash FROM customers
+        WHERE right(regexp_replace(coalesce(phone, ''), '\\D', '', 'g'), length($1)) = $1 LIMIT 1`, [key])).rows[0];
+    if (ex) {
+      if (!ex.web_pin_hash) throw new Error('Bu raqam do\'kon bazasida bor. Kabinetga do\'kon yuborgan havola (bot) orqali kiring yoki xodimga murojaat qiling');
+      const pin = String(req.body.pin || '');
+      if (!pin) return res.json({ need_pin: true, name: ex.name });
+      if (!checkPin(pin, ex.web_pin_hash)) { recordFail(req.ip); throw new Error('PIN noto\'g\'ri'); }
+      fails.delete(req.ip);
+      const me = { role: 'customer', id: ex.id, name: ex.name };
+      return res.json({ token: await sign(me), me });
+    }
+    if (name.length < 2) throw new Error('Ism familiyangizni kiriting');
+    const c = await createCustomer(client, { name, phone, sellerId: null });
+    const pin = String(Math.floor(1000 + Math.random() * 9000));
+    await client.query('UPDATE customers SET web_pin_hash = $1 WHERE id = $2', [hashPin(pin), c.id]);
+    const me = { role: 'customer', id: c.id, name: c.name };
+    res.json({ token: await sign(me), me, pin, created: true });
+  } catch (e) { next(e); } finally { client.release(); }
+});
+
 router.post('/login-admin', async (req, res, next) => {
   try {
     const st = await getSettings();

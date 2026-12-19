@@ -103,6 +103,7 @@ async function initDb() {
   await q(`ALTER TABLE sales ADD COLUMN IF NOT EXISTS due_date DATE`);
   await q(`ALTER TABLE settings ADD COLUMN IF NOT EXISTS demo_seeded BOOLEAN NOT NULL DEFAULT false`);
   // Umumiy chiqimlar (ijara, elektr, transport...) va ularni tannarxga taqsimlash uchun boshlang'ich taxmin
+  await q(`ALTER TABLE customers ADD COLUMN IF NOT EXISTS web_pin_hash TEXT`);
   await q(`ALTER TABLE settings ADD COLUMN IF NOT EXISTS base_overhead BIGINT NOT NULL DEFAULT 0`);
   await q(`ALTER TABLE settings ADD COLUMN IF NOT EXISTS base_prod_value BIGINT NOT NULL DEFAULT 0`);
   await q(`

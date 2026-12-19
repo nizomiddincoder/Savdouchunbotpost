@@ -426,6 +426,36 @@ function initLoginFx() {
   panel.addEventListener('mouseleave', () => panel.classList.remove('glow-active'));
 }
 
+/* Xaridor: ism + telefon bilan ro'yxatdan o'tadi va o'z kabinetiga kiradi */
+function customerRegister() {
+  openModal('<div class="m-icon">' + icon('user') + '</div><h3 style="justify-content:center">Xaridor kabineti</h3>' +
+    '<div class="muted sm" style="text-align:center">Ism familiya va telefon raqamingizni kiriting — xaridlaringiz va qarzingiz kabinetda ko\'rinadi</div>' +
+    '<input class="inp" id="crName" placeholder="Ism familiya" autocomplete="name" style="margin-top:14px">' +
+    '<input class="inp" id="crPhone" type="tel" inputmode="tel" placeholder="Telefon (901234567)" autocomplete="tel" style="margin-top:10px">' +
+    '<div id="crPinBox" hidden><input class="inp" id="crPin" inputmode="numeric" maxlength="4" placeholder="PIN kod (4 raqam)" style="margin-top:10px;text-align:center"></div>' +
+    '<div class="modal-btns"><button class="btn ghost" id="crNo">Bekor qilish</button><button class="btn" id="crGo">Davom etish</button></div>');
+  $('crName').focus();
+  $('crNo').onclick = closeModal;
+  $('crGo').onclick = async function () {
+    const name = $('crName').value.trim(), phone = $('crPhone').value.trim(), pin = $('crPin').value.trim();
+    if (!phone) return toast('Telefon raqamini kiriting');
+    this.disabled = true;
+    try {
+      const r = await api('/auth/register-customer', { method: 'POST', body: { name, phone, pin } });
+      if (r.need_pin) {
+        $('crPinBox').hidden = false; $('crPin').focus();
+        toast(r.name + ', bu raqam ro\'yxatdan o\'tgan. PIN kodingizni kiriting');
+      } else if (r.created) {
+        openModal('<div class="m-icon">' + icon('key') + '</div><h3 style="justify-content:center">Xush kelibsiz, ' + esc(r.me.name) + '!</h3>' +
+          '<div class="muted sm" style="text-align:center">Keyingi safar telefon raqamingiz va shu PIN bilan kirasiz. Saqlab qoling!</div>' +
+          '<div class="pin-big">' + esc(r.pin) + '</div><button class="btn big" id="crOk">Kabinetga kirish</button>');
+        $('crOk').onclick = () => { closeModal(); saveLogin(r); };
+      } else { closeModal(); saveLogin(r); }
+    } catch (e) { toast(e.message); }
+    this.disabled = false;
+  };
+}
+
 function renderLogin() {
   app.innerHTML =
     '<div class="auth-split">' +
@@ -472,7 +502,7 @@ function renderLogin() {
     '<input class="inp captcha-a" id="capA" inputmode="numeric" autocomplete="off" placeholder="Javob">' +
     '<button type="button" class="captcha-refresh" id="capR" aria-label="Boshqa savol">' + icon('refresh') + '</button></div></div>' +
     '<button class="btn big auth-submit" type="submit">' + icon('lock', 's') + ' Kirish</button></form>' +
-    '<div class="auth-foot"><button class="link-btn btnScript no-trans">' + (SCRIPT === 'latin' ? 'Кирилл' : 'Lotin') + '</button></div>' +
+    '<div class="auth-foot"><button class="link-btn" id="custReg">Xaridorman — ro\'yxatdan o\'tish / kabinetga kirish</button><button class="link-btn btnScript no-trans">' + (SCRIPT === 'latin' ? 'Кирилл' : 'Lotin') + '</button></div>' +
     '</div></div></div>';
   initLoginFx();
   fetch('/api/branding/info').then(r => r.json()).then(i => { const b = document.querySelector('.brand-logo-ic'); if (i.has_logo && b) { b.classList.add('has-img'); b.innerHTML = '<img class="brand-img" alt="" src="/api/branding/logo?v=' + i.v + '">'; } }).catch(() => {});
@@ -485,6 +515,7 @@ function renderLogin() {
   };
   newCaptcha();
   $('capR').onclick = newCaptcha;
+  $('custReg').onclick = customerRegister;
   $('aEye').onclick = () => { const p = $('aPass'); p.type = p.type === 'password' ? 'text' : 'password'; };
   $('adminForm').onsubmit = async e => {
     e.preventDefault();
