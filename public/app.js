@@ -107,7 +107,7 @@ function fmtShort(n) {
   return String(Math.round(n));
 }
 function initials(name) {
-  const p = String(name || '?').trim().split(/\s+/);
+  const p = String(name || '?').replace(/["'«»“”‘’`]/g, '').trim().split(/\s+/);
   return ((p[0] || '?')[0] + (p[1] ? p[1][0] : '')).toUpperCase();
 }
 const AV_COLORS = ['#2563EB', '#0EA5E9', '#6366F1', '#8B5CF6', '#14B8A6', '#EC4899', '#F97316'];

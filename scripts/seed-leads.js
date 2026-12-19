@@ -49,3 +49,35 @@ async function seedLeads(q, { rnd, ri, pick, dayAt, ymd, emps }) {
 }
 
 module.exports = { seedLeads };
+
+/* "Uzoq vaqtdan beri xarid qilmaganlar" uchun: bir necha xaridor 8-46 kun oldin xarid qilib, keyin kelmagan */
+const IDLE = [['Qodirov Shaxzod', 8], ['Kafe "Sulton"', 10], ['Muhabbat opa', 13], ['Restoran "Bahor"', 17], ['Anvar Rahmonov', 24], ['Choyxona "Ziyofat"', 33], ['Nilufar Ismoilova', 46]];
+
+async function seedIdleCustomers(q, { rnd, ri, pick, dayAt }) {
+  const prods = (await q(`SELECT product_id AS id, product_name AS name, max(price_uzs)::bigint AS price FROM sale_items WHERE product_id IS NOT NULL GROUP BY 1, 2`)).rows;
+  const sellers = (await q(`SELECT id FROM sellers WHERE is_system = false`)).rows;
+  const rate = Number((await q('SELECT usd_rate FROM settings WHERE id = 1')).rows[0].usd_rate) || 12650;
+  if (!prods.length) return 0;
+  let n = 0;
+  for (const [name, idle] of IDLE) {
+    const phone = '9099900' + String(40 + n);
+    const cid = (await q(`INSERT INTO customers (name, phone, first_seller_id, created_at) VALUES ($1, $2, $3, $4) RETURNING id`,
+      [name, phone, sellers.length ? pick(sellers).id : null, dayAt(idle + ri(5, 30), 11)])).rows[0].id;
+    const visits = ri(1, 3);
+    for (let v = 0; v < visits; v++) {
+      const ago = idle + v * ri(4, 9);
+      const p = pick(prods), qty = Number(p.price) >= 100000 ? ri(1, 2) : ri(3, 8), total = Number(p.price) * qty;
+      const at = dayAt(ago, ri(9, 18), ri(0, 59));
+      const sid = (await q(`INSERT INTO sales (seller_id, customer_id, customer_name, total_uzs, usd_rate, payment_method, created_at) VALUES ($1,$2,$3,$4,$5,'naqd',$6) RETURNING id`,
+        [sellers.length ? pick(sellers).id : null, cid, name, total, rate, at])).rows[0].id;
+      await q(`INSERT INTO sale_items (sale_id, product_id, product_name, qty, price_orig, currency, price_uzs, line_total_uzs, base_price_uzs)
+        VALUES ($1, $2, $3, $4, $5::numeric, 'UZS', $5::bigint, $6, $5::bigint)`, [sid, p.id, p.name, qty, p.price, total]);
+      // ombor qoldig'i manfiyga tushmasin: shuncha mahsulot oldin tayyorlangan deb yozamiz
+      await q(`INSERT INTO production_batches (product_id, qty, note, by_name, by_role, created_at) VALUES ($1, $2, '', 'admin', 'admin', $3)`, [p.id, qty, dayAt(ago + 1, 7, 30)]);
+    }
+    n++;
+  }
+  return n;
+}
+
+module.exports.seedIdleCustomers = seedIdleCustomers;

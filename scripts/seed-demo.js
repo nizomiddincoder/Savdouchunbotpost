@@ -229,6 +229,8 @@ async function seedDemo(opts = {}) {
 
   /* ----- Leadlar (sotuv voronkasi, manbalar tahlili uchun) ----- */
   await require('./seed-leads').seedLeads(q, { rnd, ri, pick, dayAt, ymd, emps });
+  // Uzoq vaqtdan beri xarid qilmagan xaridorlar (boshqaruvdagi blok uchun)
+  await require('./seed-leads').seedIdleCustomers(q, { rnd, ri, pick, dayAt });
 
   // Natijani chiqaramiz
   const f = (await q(`SELECT
