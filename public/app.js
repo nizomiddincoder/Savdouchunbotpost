@@ -2303,7 +2303,8 @@ async function renderCustomersTab(el) {
   el.innerHTML =
     pageHead('Xaridorlar', 'Ism (lotin yoki kirill) yoki telefon raqami bo\'yicha tez qidiring',
       '<button class="btn ghost" id="btnCustXls">' + icon('sheet', 's') + 'Excel</button>' +
-      '<button class="btn ghost" id="btnDup">' + icon('users', 's') + 'Dublikatlar</button>') +
+      '<button class="btn ghost" id="btnDup">' + icon('users', 's') + 'Dublikatlar</button>' +
+      '<button class="btn" id="btnRemindAll">' + icon('send', 's') + 'Qarzdorlarga eslatma</button>') +
     '<div class="mini-stats" id="cStats"></div>' +
     '<div class="toolbar">' +
     '<div class="search-box">' + icon('search') + '<input class="search" id="cQ" placeholder="Masalan: Ali, Алишер yoki 90 123..." autocomplete="off" value="' + esc(CUST_FILTER.q) + '"><kbd>/</kbd></div>' +
@@ -2359,7 +2360,7 @@ async function renderCustomersTab(el) {
           '<td class="r num">' + fmt(c.total_spent) + '</td>' +
           '<td class="muted num">' + esc(c.last_visit || '—') + '</td>' +
           '<td>' + (c.first_seen && c.first_seen.slice(0, 7) === month ? '<span class="badge b-ok">Yangi</span>' : '<span class="badge b-neu">Doimiy</span>') + '</td>' +
-          '<td><div class="acts"><button class="icon-btn sm flat" title="Tarix va qarz" aria-label="Tarix va qarz">' + icon('history', 's') + '</button></div></td>' +
+          '<td><div class="acts">' + (c.debt_uzs > 0 ? '<button class="icon-btn sm flat" data-rem="' + c.id + '" title="Qarz haqida xabar yuborish" aria-label="Qarz haqida xabar yuborish">' + icon('send', 's') + '</button>' : '') + '<button class="icon-btn sm flat" title="Tarix va qarz" aria-label="Tarix va qarz">' + icon('history', 's') + '</button></div></td>' +
           '</tr>'
         ).join('') + '</tbody></table></div>'
       : '<div class="panel empty">' + icon('search') + (q ? '«' + esc(q) + '» bo\'yicha xaridor topilmadi' : 'Xaridorlar yo\'q') + '</div>';
@@ -2400,7 +2401,10 @@ async function renderCustomersTab(el) {
     if (rng.to) p.set('to', rng.to);
     downloadFile('/customers/export.xlsx?' + p.toString(), 'xaridorlar.xlsx');
   };
+  $('btnRemindAll').onclick = remindAllDebtors;
   $('cTable').onclick = e => {
+    const rm = e.target.closest('[data-rem]');
+    if (rm) { remindDebtor(+rm.dataset.rem); return; }
     const h = e.target.closest('[data-hist]');
     if (h) openCustomerHistory(+h.dataset.hist, load);
   };
@@ -2410,6 +2414,23 @@ async function renderCustomersTab(el) {
   };
   await load();
   if (!('ontouchstart' in window)) $('cQ').focus();
+}
+
+/* ===== Qarzdorlarga qarz haqida xabar (Telegram bot orqali) ===== */
+async function remindDebtor(id) {
+  try { await api('/customers/' + id + '/remind', { method: 'POST' }); toast('Xabar yuborildi', true); } catch (e) { toast(e.message); }
+}
+async function remindAllDebtors() {
+  if (!(await askModal('Barcha qarzdorlarga botdan qarzini to\'lash haqida xabar yuborilsinmi?', { okText: 'Yuborish' }))) return;
+  let r;
+  try { r = await api('/customers/remind-all', { method: 'POST' }); } catch (e) { return toast(e.message); }
+  openModal('<h3>Eslatma yuborildi</h3>' +
+    '<div class="stat-cards"><div class="scard"><div class="sc-l">Yuborildi</div><div class="sc-v num" style="color:var(--success-strong)">' + r.sent + '</div><div class="sc-s">' + r.total + ' ta qarzdordan</div></div>' +
+    '<div class="scard"><div class="sc-l">Botga ulanmagan</div><div class="sc-v num" style="color:var(--warning-strong)">' + r.no_bot.length + '</div><div class="sc-s">telefon qiling</div></div></div>' +
+    (r.no_bot.length ? '<div class="muted sm" style="margin:10px 0 4px">Quyidagilarga qo\'ng\'iroq qiling:</div><div style="max-height:260px;overflow-y:auto">' +
+      r.no_bot.map(x => '<div class="li-row"><div><b>' + esc(x.name) + '</b><div class="sub muted">' + esc(x.phone || 'telefon yo\'q') + '</div></div><b class="num" style="color:var(--danger-strong)">' + fmt(x.debt) + '</b></div>').join('') + '</div>' : '') +
+    '<div class="modal-btns"><button class="btn ghost" id="raClose">Yopish</button></div>', true);
+  $('raClose').onclick = closeModal;
 }
 
 /* ===== Xaridor tarixi va qarz boshqaruvi ===== */
@@ -2429,6 +2450,7 @@ async function openCustomerHistory(id, onChange) {
     '<div class="scard"><div class="sc-l">Savdolar</div><div class="sc-v num">' + d.sales.filter(s => !s.is_cancelled).length + ' ta</div></div></div>' +
     '<div class="filters">' +
     '<button class="btn" id="chPay">' + icon('cash', 's') + 'To\'lov qayd etish</button>' +
+    (c.debt_uzs > 0 ? '<button class="btn ghost" id="chRemind">' + icon('send', 's') + 'Qarz haqida xabar</button>' : '') +
     '<button class="btn ghost" id="chFix">' + icon('edit', 's') + 'Qarzni tuzatish</button>' +
     '</div>' +
     '<h4 class="sec-t">Savdo tarixi</h4>' +
@@ -2470,6 +2492,7 @@ async function openCustomerHistory(id, onChange) {
       if (onChange) onChange();
     } catch (e) { toast(e.message); }
   };
+  if ($('chRemind')) $('chRemind').onclick = () => remindDebtor(id);
   $('chFix').onclick = async () => {
     const r = await amountModal({
       title: 'Qarzni tuzatish', text: 'Hozirgi qarz: ' + dualMoney(c.debt_uzs),

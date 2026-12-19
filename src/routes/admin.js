@@ -407,6 +407,47 @@ router.post('/customers', anyAuth, async (req, res, next) => {
 });
 
 /* Xaridorning to'liq tarixi: savdolar + qarz harakatlari (faqat admin) */
+/* ===== Qarzdorlarga qarzini to'lash haqida botdan xabar ===== */
+async function debtMessage(c) {
+  const st = await getSettings();
+  const due = (await q(`SELECT to_char(min(due_date), 'DD.MM.YYYY') AS d, min(due_date) < (now() AT TIME ZONE '${TZ}')::date AS late
+    FROM sales WHERE customer_id = $1 AND is_cancelled = false AND payment_method = 'nasiya' AND due_date IS NOT NULL`, [c.id])).rows[0];
+  const sum = Math.round(Number(c.debt_uzs)).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+  return `📝 Hurmatli ${c.name}!\n\n${st.shop_name || 'Do\'kon'} oldidagi qarzingiz: ${sum} so'm.` +
+    (due && due.d ? `\n⏰ To'lov muddati: ${due.d}${due.late ? ' (muddati o\'tgan!)' : ''}` : '') +
+    `\n\nIltimos, qarzni to'lashni unutmang. Rahmat!`;
+}
+async function remindOne(c) {
+  const bot = require('../bot');
+  await bot.sendTo(c.tg_chat_id, await debtMessage(c));
+}
+
+router.post('/customers/remind-all', adminOnly, async (req, res, next) => {
+  try {
+    if (!process.env.BOT_TOKEN) throw new Error('Telegram bot ulanmagan (BOT_TOKEN yo\'q) — xabar yuborib bo\'lmaydi');
+    const rows = (await q('SELECT id, name, phone, debt_uzs, tg_chat_id FROM customers WHERE debt_uzs > 0 ORDER BY debt_uzs DESC')).rows;
+    let sent = 0; const noBot = [];
+    for (const c of rows) {
+      if (!c.tg_chat_id) { noBot.push({ name: c.name, phone: c.phone || '', debt: Number(c.debt_uzs) }); continue; }
+      try { await remindOne(c); sent++; } catch (e) { noBot.push({ name: c.name, phone: c.phone || '', debt: Number(c.debt_uzs) }); }
+      await new Promise(r => setTimeout(r, 60));
+    }
+    res.json({ ok: true, total: rows.length, sent, no_bot: noBot });
+  } catch (e) { next(e); }
+});
+
+router.post('/customers/:id/remind', adminOnly, async (req, res, next) => {
+  try {
+    const c = (await q('SELECT id, name, phone, debt_uzs, tg_chat_id FROM customers WHERE id = $1', [req.params.id])).rows[0];
+    if (!c) throw new Error('Xaridor topilmadi');
+    if (!(Number(c.debt_uzs) > 0)) throw new Error('Bu xaridorning qarzi yo\'q');
+    if (!process.env.BOT_TOKEN) throw new Error('Telegram bot ulanmagan (BOT_TOKEN yo\'q) — xabar yuborib bo\'lmaydi');
+    if (!c.tg_chat_id) throw new Error('Xaridor botga ulanmagan — telefon qiling' + (c.phone ? ': ' + c.phone : ''));
+    await remindOne(c);
+    res.json({ ok: true });
+  } catch (e) { next(e); }
+});
+
 router.get('/customers/:id/history', adminOnly, async (req, res, next) => {
   try {
     const { rows } = await q(`

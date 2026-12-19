@@ -460,6 +460,6 @@ function initBot() {
 }
 
 module.exports = {
-  initBot, notifySale, notifyCancel, notifySalary, notifyAdmin, notifyDealer, notifyEmployee, welcomeCustomer, notifyCustomerSale,
+  initBot, notifySale, notifyCancel, notifySalary, notifyAdmin, notifyDealer, notifyEmployee, welcomeCustomer, sendTo, notifyCustomerSale,
   getBotUsername, handleMessage, handleCallback, fmtUz, fmtQty
 };
