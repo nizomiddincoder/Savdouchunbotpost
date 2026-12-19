@@ -20,7 +20,7 @@ const TABLES = [
   { name: 'customer_payments', columns: ['id', 'customer_id', 'amount_uzs', 'kind', 'note', 'by_name', 'debt_after_uzs', 'created_at'] },
   { name: 'employee_tx', columns: ['id', 'seller_id', 'type', 'amount_uzs', 'orig_amount', 'currency', 'usd_rate', 'note', 'by_name', 'created_at'] },
   { name: 'invites', columns: ['id', 'token', 'name', 'phone', 'salary_amount', 'salary_currency', 'created_by', 'used_by', 'used_at', 'expires_at', 'created_at'] },
-  { name: 'settings', columns: ['id', 'shop_name', 'shop_phone', 'usd_rate', 'jwt_secret', 'admin_password_hash', 'phone_1', 'phone_2', 'receipt_title', 'printer_mode', 'printer_host', 'printer_port', 'printer_share', 'printer_name', 'admin_tg_chat_id', 'attendance_token', 'work_hours_per_day', 'work_days_per_month'], single: true },
+  { name: 'settings', columns: ['id', 'shop_name', 'shop_phone', 'usd_rate', 'jwt_secret', 'admin_password_hash', 'phone_1', 'phone_2', 'receipt_title', 'printer_mode', 'printer_host', 'printer_port', 'printer_share', 'printer_name', 'admin_tg_chat_id', 'attendance_token', 'work_hours_per_day', 'work_days_per_month', 'demo_seeded'], single: true },
   { name: 'branding', columns: ['id', 'logo', 'logo_mime', 'avatar', 'avatar_mime', 'v', 'admin_name'], binary: ['logo', 'avatar'] },
   { name: 'staff_users', columns: ['id', 'name', 'username', 'pass_hash', 'role', 'is_active', 'created_at'] },
   { name: 'dealers', columns: ['id', 'name', 'phone', 'tg_token', 'tg_chat_id', 'is_deleted', 'created_at', 'source'] },

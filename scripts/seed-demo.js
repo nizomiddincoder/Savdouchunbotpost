@@ -1,13 +1,16 @@
-/* Demo ma'lumot to'ldirish (faqat lokal sinov uchun).
+/* Demo ma'lumot to'ldirish (mijozga ko'rsatish uchun).
+   Server bo'sh bazada birinchi ishga tushganda buni o'zi chaqiradi (src/demo.js); o'chirish: DEMO_DATA=false.
    Ishlatish:  node scripts/seed-demo.js            — baza bo'sh bo'lsagina to'ldiradi
                node scripts/seed-demo.js --reset    — AVVAL barcha ma'lumotni O'CHIRIB, keyin to'ldiradi
    Hamma sana "bugun"ga nisbatan olinadi: oxirgi ~50 kun. */
 const fs = require('fs');
 const path = require('path');
-for (const line of fs.readFileSync(path.join(__dirname, '..', '.env'), 'utf8').split(/\r?\n/)) {
-  const m = line.match(/^\s*([A-Za-z_]\w*)\s*=\s*(.*)\s*$/);
-  if (m && process.env[m[1]] === undefined) process.env[m[1]] = m[2].replace(/^["']|["']$/g, '');
-}
+try {
+  for (const line of fs.readFileSync(path.join(__dirname, '..', '.env'), 'utf8').split(/\r?\n/)) {
+    const m = line.match(/^\s*([A-Za-z_]\w*)\s*=\s*(.*)\s*$/);
+    if (m && process.env[m[1]] === undefined) process.env[m[1]] = m[2].replace(/^["']|["']$/g, '');
+  }
+} catch (e) { /* .env yo'q (Railway) */ }
 const { q, pool, initDb } = require('../src/db');
 const { hashPin } = require('../src/auth');
 
@@ -21,13 +24,13 @@ const DAYS_BACK = 50;
 const dayAt = (daysAgo, h, m) => { const d = new Date(); d.setDate(d.getDate() - daysAgo); d.setHours(h, m || 0, 0, 0); return d; };
 const ymd = d => d.toLocaleDateString('sv-SE');
 
-(async () => {
-  await initDb();
-  const reset = process.argv.includes('--reset');
+async function seedDemo(opts = {}) {
+  if (opts.init) await initDb();
+  const reset = !!opts.reset;
   const used = (await q(`SELECT (SELECT count(*) FROM sales) + (SELECT count(*) FROM products WHERE is_deleted = false) + (SELECT count(*) FROM materials) + (SELECT count(*) FROM sellers WHERE is_system = false) AS n`)).rows[0].n;
   if (Number(used) > 0 && !reset) {
     console.log('Bazada ma\'lumot bor. Hammasini o\'chirib qayta to\'ldirish uchun: node scripts/seed-demo.js --reset');
-    return;
+    return false;
   }
   if (reset) {
     await q(`TRUNCATE attendance, product_materials, material_receipt_items, material_receipts, dealer_payments, materials, dealers, staff_users,
@@ -236,5 +239,11 @@ const ymd = d => d.toLocaleDateString('sv-SE');
   console.log('Shu oy: kirim', n(f.inc), '| xomashyo', n(f.mat), '| oylik', n(f.sal), '| SOF FOYDA', n(f.inc - f.mat - f.sal));
   console.log('Jami savdo (hammasi):', n(f.inc_all), '| Xaridorlar qarzi:', n(f.debt));
   console.log('Omborchi kirishi: ombor / ombor123');
-  await pool.end();
-})().catch(e => { console.error('XATO:', e); process.exit(1); });
+  if (opts.close) await pool.end();
+  return true;
+}
+
+module.exports = { seedDemo };
+if (require.main === module) {
+  seedDemo({ init: true, close: true, reset: process.argv.includes('--reset') }).catch(e => { console.error('XATO:', e); process.exit(1); });
+}

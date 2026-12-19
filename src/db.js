@@ -101,6 +101,7 @@ async function initDb() {
   // Qisman qaytarish: asl miqdor saqlanadi, qty esa qaytarishdan keyingi qoldiq
   await q(`ALTER TABLE sale_items ADD COLUMN IF NOT EXISTS orig_qty INT`);
   await q(`ALTER TABLE sales ADD COLUMN IF NOT EXISTS due_date DATE`);
+  await q(`ALTER TABLE settings ADD COLUMN IF NOT EXISTS demo_seeded BOOLEAN NOT NULL DEFAULT false`);
   await q(`CREATE TABLE IF NOT EXISTS sale_returns (
     id SERIAL PRIMARY KEY,
     sale_id INT NOT NULL REFERENCES sales(id) ON DELETE CASCADE,

@@ -97,7 +97,10 @@ const PORT = process.env.PORT || 3000;
     }
   }
 
-  // 3) Qolgan tizimlar
+  // 3) Bo'sh bazaga demo ma'lumot (bir marta; o'chirish: DEMO_DATA=false)
+  require('./src/demo').maybeSeed().catch(e => console.error('Demo xatosi:', e.message));
+
+  // 4) Qolgan tizimlar
   startPinRecovery();
   initWs(server);
   initBot();
