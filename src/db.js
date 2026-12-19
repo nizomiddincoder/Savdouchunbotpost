@@ -102,6 +102,35 @@ async function initDb() {
   await q(`ALTER TABLE sale_items ADD COLUMN IF NOT EXISTS orig_qty INT`);
   await q(`ALTER TABLE sales ADD COLUMN IF NOT EXISTS due_date DATE`);
   await q(`ALTER TABLE settings ADD COLUMN IF NOT EXISTS demo_seeded BOOLEAN NOT NULL DEFAULT false`);
+  // Leadlar va sotuv voronkasi
+  await q(`
+    CREATE TABLE IF NOT EXISTS leads (
+      id SERIAL PRIMARY KEY,
+      name TEXT NOT NULL,
+      phone TEXT,
+      source TEXT NOT NULL DEFAULT 'boshqa',
+      stage TEXT NOT NULL DEFAULT 'new',
+      note TEXT,
+      amount_uzs NUMERIC(16,2) NOT NULL DEFAULT 0,
+      assigned_name TEXT,
+      next_contact DATE,
+      customer_id INT REFERENCES customers(id) ON DELETE SET NULL,
+      lost_reason TEXT,
+      is_deleted BOOLEAN NOT NULL DEFAULT false,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+      closed_at TIMESTAMPTZ
+    );
+    CREATE INDEX IF NOT EXISTS leads_stage_idx ON leads (stage, is_deleted);
+    CREATE TABLE IF NOT EXISTS lead_log (
+      id SERIAL PRIMARY KEY,
+      lead_id INT NOT NULL REFERENCES leads(id) ON DELETE CASCADE,
+      from_stage TEXT,
+      to_stage TEXT NOT NULL,
+      by_name TEXT,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
+  `);
   await q(`CREATE TABLE IF NOT EXISTS sale_returns (
     id SERIAL PRIMARY KEY,
     sale_id INT NOT NULL REFERENCES sales(id) ON DELETE CASCADE,

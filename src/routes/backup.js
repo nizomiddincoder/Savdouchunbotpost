@@ -31,7 +31,9 @@ const TABLES = [
   { name: 'product_materials', columns: ['product_id', 'material_id', 'qty', 'qty_input', 'unit_input', 'loss_pct'], noId: true },
   { name: 'production_batches', columns: ['id', 'product_id', 'qty', 'note', 'by_name', 'by_role', 'created_at'] },
   { name: 'material_usage', columns: ['id', 'material_id', 'batch_id', 'qty', 'kind', 'note', 'by_name', 'created_at'] },
-  { name: 'attendance', columns: ['id', 'seller_id', 'work_date', 'check_in', 'check_out'] }
+  { name: 'attendance', columns: ['id', 'seller_id', 'work_date', 'check_in', 'check_out'] },
+  { name: 'leads', columns: ['id', 'name', 'phone', 'source', 'stage', 'note', 'amount_uzs', 'assigned_name', 'next_contact', 'customer_id', 'lost_reason', 'is_deleted', 'created_at', 'updated_at', 'closed_at'] },
+  { name: 'lead_log', columns: ['id', 'lead_id', 'from_stage', 'to_stage', 'by_name', 'created_at'] }
 ];
 
 const DATA_TABLES = TABLES.filter(t => !t.single);
@@ -111,7 +113,7 @@ router.post('/import', adminOnly, async (req, res, next) => {
 
     // Barcha ma'lumot jadvallari tozalanadi (tranzaksiya ichida — xato bo'lsa hammasi qaytadi)
     await client.query(
-      'TRUNCATE TABLE sale_returns, branding, material_usage, production_batches, attendance, product_materials, material_receipt_items, material_receipts, dealer_payments, materials, dealers, staff_users, employee_tx, invites, sale_items, sales, customer_payments, customers, products, sellers RESTART IDENTITY CASCADE');
+      'TRUNCATE TABLE lead_log, leads, sale_returns, branding, material_usage, production_batches, attendance, product_materials, material_receipt_items, material_receipts, dealer_payments, materials, dealers, staff_users, employee_tx, invites, sale_items, sales, customer_payments, customers, products, sellers RESTART IDENTITY CASCADE');
 
     const imported = {};
     for (const t of DATA_TABLES) {

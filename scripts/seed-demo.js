@@ -33,7 +33,7 @@ async function seedDemo(opts = {}) {
     return false;
   }
   if (reset) {
-    await q(`TRUNCATE attendance, product_materials, material_receipt_items, material_receipts, dealer_payments, materials, dealers, staff_users,
+    await q(`TRUNCATE lead_log, leads, attendance, product_materials, material_receipt_items, material_receipts, dealer_payments, materials, dealers, staff_users,
              employee_tx, invites, sale_items, sales, customer_payments, customers, products, sellers RESTART IDENTITY CASCADE`);
   }
 
@@ -225,6 +225,40 @@ async function seedDemo(opts = {}) {
     await q(`UPDATE customers SET debt_uzs = $1 WHERE id = $2`, [left, cid]);
     await q(`INSERT INTO customer_payments (customer_id, amount_uzs, kind, note, by_name, debt_after_uzs, created_at) VALUES ($1, $2, 'payment', 'Qarz to''lovi', 'admin', $3, $4)`,
       [cid, -paid, left, dayAt(3, 15)]);
+  }
+
+  /* ----- Leadlar (sotuv voronkasi) ----- */
+  const LEADS = [
+    ['Akbar Yo\'ldoshev', '900100001', 'instagram', 'new', 'Tort buyurtma haqida so\'radi', 0, 0],
+    ['Dildora Karimova', '900100002', 'telegram', 'new', 'Narx ro\'yxatini yuborish kerak', 0, 1],
+    ['"Oila" kafesi', '900100003', 'target', 'new', 'Haftasiga 30 kg pechenye', 0, 0],
+    ['Sherzod Normatov', '900100004', 'phone', 'negotiation', 'To\'y uchun 3 ta tort, narxni kelishmoqda', 2400000, 2],
+    ['Gulbahor opa', '900100005', 'instagram', 'negotiation', 'Doimiy mijoz bo\'lmoqchi', 0, 3],
+    ['Restoran "Registon"', '900100006', 'office', 'negotiation', 'Ulgurji narx so\'radi', 5200000, 1],
+    ['Bekzod Aliyev', '900100007', 'target', 'no_answer', '2 marta qo\'ng\'iroq qilindi', 0, 4],
+    ['Malika Sodiqova', '900100008', 'telegram', 'no_answer', 'Telefon ko\'tarmadi', 0, 2],
+    ['Nargiza Tohirova', '900100009', 'phone', 'callback', 'Ertaga qayta qo\'ng\'iroq qilish', 1200000, 5],
+    ['Kafe "Chinor"', '900100010', 'sayt', 'callback', 'Direktor kelishi bilan bog\'lanish', 3500000, 6],
+    ['Jamshid Ergashev', '900100011', 'instagram', 'won', 'Tug\'ilgan kun torti', 850000, 12],
+    ['Zarina Qodirova', '900100012', 'telegram', 'won', 'Har hafta 10 kg pechenye', 1900000, 9],
+    ['Sardor Xolmatov', '900100013', 'target', 'won', 'Ulgurji buyurtma', 4300000, 14],
+    ['Madina Rasulova', '900100014', 'office', 'won', 'Napoleon tort', 700000, 4],
+    ['Otabek Mirzayev', '900100015', 'target', 'lost', 'Narx qimmat deb rad etdi', 0, 8],
+    ['Shahlo Umarova', '900100016', 'sayt', 'lost', 'Boshqa joydan oldi', 0, 11],
+    ['Aziza Nurmatova', '900100017', 'instagram', 'new', 'Yangi mahsulot haqida so\'radi', 0, 0],
+    ['Bobur Saidov', '900100018', 'phone', 'negotiation', 'Korporativ buyurtma', 6800000, 3],
+    ['Lola Hamidova', '900100019', 'telegram', 'won', 'Medovik tort', 640000, 18],
+    ['Hamid Toshev', '900100020', 'target', 'lost', 'Javob bermay qo\'ydi', 0, 20]
+  ];
+  for (const [nm, ph, so, st, note, amt, ago] of LEADS) {
+    const at = dayAt(ago, 10 + (ago % 6), 15);
+    const next = (st === 'callback' || st === 'negotiation' || st === 'no_answer')
+      ? ymd(dayAt(st === 'callback' ? 0 : -ri(0, 3), 9)) : null;
+    const lid = (await q(`INSERT INTO leads (name, phone, source, stage, note, amount_uzs, assigned_name, next_contact, created_at, updated_at, closed_at)
+      VALUES ($1,$2,$3,$4::text,$5,$6,$7,$8,$9::timestamptz,$9::timestamptz, CASE WHEN $4::text IN ('won','lost') THEN $9::timestamptz END) RETURNING id`,
+      [nm, ph, so, st, note, amt, pick(emps).name, next, at])).rows[0].id;
+    await q(`INSERT INTO lead_log (lead_id, from_stage, to_stage, by_name, created_at) VALUES ($1, NULL, 'new', 'admin', $2)`, [lid, at]);
+    if (st !== 'new') await q(`INSERT INTO lead_log (lead_id, from_stage, to_stage, by_name, created_at) VALUES ($1, 'new', $2, 'admin', $3)`, [lid, st, at]);
   }
 
   // Natijani chiqaramiz

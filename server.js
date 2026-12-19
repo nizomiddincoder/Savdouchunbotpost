@@ -53,6 +53,7 @@ app.use('/api/products', productRoutes);
 app.use('/api/sales', saleRoutes);
 app.use('/api', require('./src/routes/branding'));
 app.use('/api', require('./src/routes/factory'));
+app.use('/api', require('./src/routes/leads'));
 app.use('/api', employeeRoutes);
 app.use('/api', adminRoutes);
 
