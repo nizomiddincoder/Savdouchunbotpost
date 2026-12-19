@@ -19,7 +19,9 @@ function middleware(role) {
       const token = h.startsWith('Bearer ') ? h.slice(7) : null;
       if (!token) return res.status(401).json({ error: 'Kirilmagan' });
       const d = await jwt.verify(token, await secret());
-      if (role && d.role !== role) return res.status(403).json({ error: 'Ruxsat yo\'q' });
+      // Rol berilmasa — faqat admin va xodim (eski yo'llar); '*' — istalgan kirgan foydalanuvchi
+      const allowed = role === '*' ? null : (role ? (Array.isArray(role) ? role : [role]) : ['admin', 'seller']);
+      if (allowed && !allowed.includes(d.role)) return res.status(403).json({ error: 'Ruxsat yo\'q' });
       req.user = d;
       next();
     } catch (e) {

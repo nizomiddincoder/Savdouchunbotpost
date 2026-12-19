@@ -2,7 +2,7 @@ const router = require('express').Router();
 const { pool, q, getSettings } = require('../db');
 const { middleware } = require('../auth');
 const { broadcast } = require('../ws');
-const { notifySale, notifyCancel } = require('../bot');
+const { notifySale, notifyCancel, notifyCustomerSale } = require('../bot');
 const { cleanName, cleanPhone, getOrCreateForSale } = require('../customers');
 
 const anyAuth = middleware();
@@ -37,6 +37,7 @@ async function buildReceipt(saleId) {
     total_uzs: Number(s.total_uzs),
     old_debt_uzs: Number(s.old_debt_uzs || 0),
     total_with_debt_uzs: Number(s.old_debt_uzs || 0) + Number(s.total_uzs),
+    due_date: s.payment_method === 'nasiya' ? dateStr(s.due_date) : null,
     is_cancelled: s.is_cancelled,
     cancelled_by: s.cancelled_by,
     cancelled_at: s.cancelled_at ? new Date(s.cancelled_at).toLocaleString('sv-SE', { timeZone: TZ }).replace('T', ' ').slice(0, 16) : null,
@@ -45,6 +46,8 @@ async function buildReceipt(saleId) {
 }
 
 const PAY_METHODS = ['naqd', 'karta', 'nasiya'];
+// DATE ustunini 'YYYY-MM-DD' matnga aylantiradi (vaqt zonasi siljimasin)
+function dateStr(d) { if (!d) return null; if (typeof d === 'string') return d.slice(0, 10); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
 
 // "Admin" tizim sotuvchisi — admin POS orqali sotganda savdo shu nomga yoziladi.
 // is_active = false: bu yozuv bilan PIN orqali kirib bo'lmaydi.
@@ -88,6 +91,14 @@ router.post('/', anyAuth, async (req, res, next) => {
     if (!customerId && !cname) throw new Error('Xaridorni tanlang yoki yangi xaridor qo\'shing');
     if (!Array.isArray(items) || !items.length) throw new Error('Savat bo\'sh');
     const pay = PAY_METHODS.includes(req.body.payment_method) ? req.body.payment_method : 'naqd';
+    // Nasiya: qaytarish sanasi majburiy (bugundan oldin bo'lmasin)
+    let dueDate = null;
+    if (pay === 'nasiya') {
+      dueDate = String(req.body.due_date || '').slice(0, 10);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(dueDate) || isNaN(new Date(dueDate))) throw new Error('Nasiya uchun qaytarish sanasini belgilang');
+      const todayTz = new Date().toLocaleDateString('sv-SE', { timeZone: TZ });
+      if (dueDate < todayTz) throw new Error('Qaytarish sanasi bugundan oldin bo\'lmasin');
+    }
     // Sotuvchi tanlagan yozuv (lotin/kirill) — chek shu yozuvda chiqadi
     const rscript = req.body.script === 'cyrillic' ? 'cyrillic' : 'latin';
     const phone = customerId ? null : cleanPhone(customer_phone, false);
@@ -129,9 +140,9 @@ router.post('/', anyAuth, async (req, res, next) => {
         lines.push({ p, qty, priceUzs, baseUzs, lineTotal });
       }
       const sale = (await client.query(
-        `INSERT INTO sales (seller_id, customer_id, customer_name, total_uzs, usd_rate, payment_method, old_debt_uzs, receipt_script)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
-        [sellerId, c.id, custName, total, rate, pay, oldDebt, rscript])).rows[0];
+        `INSERT INTO sales (seller_id, customer_id, customer_name, total_uzs, usd_rate, payment_method, old_debt_uzs, receipt_script, due_date)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id`,
+        [sellerId, c.id, custName, total, rate, pay, oldDebt, rscript, dueDate])).rows[0];
       for (const l of lines) {
         await client.query(
           `INSERT INTO sale_items (sale_id, product_id, product_name, qty, price_orig, currency, price_uzs, line_total_uzs, base_price_uzs)
@@ -153,8 +164,8 @@ router.post('/', anyAuth, async (req, res, next) => {
         console.error('Chek tayyorlashda xato (savdo saqlandi, chek printerga yuborilmadi):', e.message);
       }
       if (receipt) {
-        try { broadcast({ type: 'print', receipt }); } catch (e) { console.error('Chekni agentga yuborishda xato:', e.message); }
         notifySale(receipt).catch(() => {});
+        notifyCustomerSale(c.id, receipt).catch(() => {});
       } else {
         // Chek to'liq yig'ilmasa ham sotuvchiga minimal ma'lumot qaytaramiz
         receipt = {
@@ -194,9 +205,10 @@ router.get('/', anyAuth, async (req, res, next) => {
     params.push(limit);
     const { rows } = await q(`
       SELECT v.id, v.created_at, v.customer_name, v.total_uzs, v.is_cancelled, v.payment_method,
-             v.cancelled_by, v.cancelled_at, v.cancel_reason, v.reprint_count,
+             v.cancelled_by, v.cancelled_at, v.cancel_reason, v.reprint_count, to_char(v.due_date, 'YYYY-MM-DD') AS due_date,
              sel.name AS seller_name,
-             (SELECT count(*) FROM sale_items si WHERE si.sale_id = v.id) AS items_count
+             (SELECT count(*) FROM sale_items si WHERE si.sale_id = v.id) AS items_count,
+             (SELECT COALESCE(SUM(r.amount_uzs), 0) FROM sale_returns r WHERE r.sale_id = v.id) AS returned
       FROM sales v JOIN sellers sel ON sel.id = v.seller_id
       WHERE ${where}${sellerFilter}
       ORDER BY v.id DESC LIMIT $${params.length}`, params);
@@ -204,6 +216,7 @@ router.get('/', anyAuth, async (req, res, next) => {
       ...r,
       total_uzs: Number(r.total_uzs),
       items_count: Number(r.items_count),
+      returned: Number(r.returned),
       reprint_count: Number(r.reprint_count),
       created_at: new Date(r.created_at).toLocaleString('sv-SE', { timeZone: TZ }).replace('T', ' ').slice(0, 16),
       cancelled_at: r.cancelled_at ? new Date(r.cancelled_at).toLocaleString('sv-SE', { timeZone: TZ }).replace('T', ' ').slice(0, 16) : null
@@ -244,6 +257,79 @@ router.get('/:id/receipt', anyAuth, async (req, res, next) => {
   try { res.json(await buildReceipt(req.params.id)); } catch (e) { next(e); }
 });
 
+// Savdo tafsiloti: ro'yxat ko'rinishida (chek emas) + qaytarishlar tarixi
+router.get('/:id/detail', anyAuth, async (req, res, next) => {
+  try {
+    const s = (await q(`SELECT s.*, sel.name AS seller_name, c.phone AS customer_phone
+      FROM sales s JOIN sellers sel ON sel.id = s.seller_id LEFT JOIN customers c ON c.id = s.customer_id WHERE s.id = $1`, [req.params.id])).rows[0];
+    if (!s) throw new Error('Savdo topilmadi');
+    if (req.user.role === 'seller' && s.seller_id !== req.user.id) throw new Error('Ruxsat yo\'q');
+    const fmtT = d => d ? new Date(d).toLocaleString('sv-SE', { timeZone: TZ }).replace('T', ' ').slice(0, 16) : null;
+    const items = (await q('SELECT id, product_name, qty, orig_qty, price_uzs, line_total_uzs FROM sale_items WHERE sale_id = $1 ORDER BY id', [s.id])).rows;
+    const rets = (await q('SELECT product_name, qty, amount_uzs, by_name, reason, created_at FROM sale_returns WHERE sale_id = $1 ORDER BY id', [s.id])).rows;
+    const outItems = items.map(i => {
+      const orig = i.orig_qty == null ? i.qty : i.orig_qty;
+      return { id: i.id, name: i.product_name, price: Number(i.price_uzs), orig_qty: orig, qty: i.qty, returned: orig - i.qty, total: Number(i.line_total_uzs) };
+    });
+    const returnedSum = rets.reduce((a, r) => a + Number(r.amount_uzs), 0);
+    res.json({
+      id: s.id, created_at: fmtT(s.created_at), seller_name: s.seller_name, customer_name: s.customer_name, customer_phone: s.customer_phone || null,
+      payment_method: s.payment_method, due_date: s.payment_method === 'nasiya' ? dateStr(s.due_date) : null, total_uzs: Number(s.total_uzs), returned_uzs: returnedSum, original_uzs: Number(s.total_uzs) + returnedSum,
+      is_cancelled: s.is_cancelled, cancelled_by: s.cancelled_by, cancelled_at: fmtT(s.cancelled_at), cancel_reason: s.cancel_reason,
+      items: outItems,
+      returns: rets.map(r => ({ name: r.product_name, qty: r.qty, amount: Number(r.amount_uzs), by: r.by_name, reason: r.reason, t: fmtT(r.created_at) }))
+    });
+  } catch (e) { next(e); }
+});
+
+// Qisman qaytarish: body { items: [{ id: sale_item_id, qty }], reason }
+router.post('/:id/return', anyAuth, async (req, res, next) => {
+  const client = await pool.connect();
+  try {
+    const list = (Array.isArray(req.body.items) ? req.body.items : [])
+      .map(x => ({ id: parseInt(x.id, 10), qty: parseInt(x.qty, 10) })).filter(x => x.id && x.qty > 0);
+    if (!list.length) throw new Error('Qaytariladigan miqdorni kiriting');
+    const reason = String(req.body.reason || '').trim().slice(0, 200) || null;
+    await client.query('BEGIN');
+    const s = (await client.query('SELECT * FROM sales WHERE id = $1 FOR UPDATE', [req.params.id])).rows[0];
+    if (!s) throw new Error('Savdo topilmadi');
+    if (s.is_cancelled) throw new Error('Bekor qilingan savdodan qaytarib bo\'lmaydi');
+    if (req.user.role === 'seller' && s.seller_id !== req.user.id) throw new Error('Faqat o\'z savdongizdan qaytara olasiz');
+    const byName = req.user.role === 'admin' ? 'Admin' : req.user.name;
+    let amount = 0;
+    for (const x of list) {
+      const it = (await client.query('SELECT * FROM sale_items WHERE id = $1 AND sale_id = $2 FOR UPDATE', [x.id, s.id])).rows[0];
+      if (!it) throw new Error('Mahsulot topilmadi');
+      if (x.qty > it.qty) throw new Error(`"${it.product_name}" — qaytariladigan miqdor ${it.qty} tadan oshmasin`);
+      const sum = Number(it.price_uzs) * x.qty;
+      await client.query('UPDATE sale_items SET orig_qty = COALESCE(orig_qty, qty), qty = qty - $1, line_total_uzs = line_total_uzs - $2 WHERE id = $3', [x.qty, sum, it.id]);
+      await client.query('INSERT INTO sale_returns (sale_id, sale_item_id, product_name, qty, amount_uzs, by_name, reason) VALUES ($1, $2, $3, $4, $5, $6, $7)',
+        [s.id, it.id, it.product_name, x.qty, sum, byName, reason]);
+      amount += sum;
+    }
+    await client.query('UPDATE sales SET total_uzs = total_uzs - $1 WHERE id = $2', [amount, s.id]);
+    // Nasiya bo'lsa — qaytarilgan summa qarzdan yechiladi
+    if (s.payment_method === 'nasiya' && s.customer_id && amount > 0) {
+      const upd = await client.query('UPDATE customers SET debt_uzs = GREATEST(debt_uzs - $1, 0) WHERE id = $2 RETURNING debt_uzs', [amount, s.customer_id]);
+      if (upd.rows[0]) {
+        await client.query(`INSERT INTO customer_payments (customer_id, amount_uzs, kind, note, by_name, debt_after_uzs) VALUES ($1, $2, 'return', $3, $4, $5)`,
+          [s.customer_id, -amount, 'Chek #' + s.id + ' dan mahsulot qaytarildi', byName, Number(upd.rows[0].debt_uzs)]);
+      }
+    }
+    // Hammasi qaytarilgan bo'lsa — savdo bekor qilingan hisoblanadi
+    const left = (await client.query('SELECT COALESCE(SUM(qty), 0)::int AS n FROM sale_items WHERE sale_id = $1', [s.id])).rows[0].n;
+    if (left === 0) {
+      await client.query('UPDATE sales SET is_cancelled = true, cancelled_by = $1, cancelled_at = now(), cancel_reason = $2 WHERE id = $3',
+        [byName, 'Hammasi qaytarildi' + (reason ? ' (' + reason + ')' : ''), s.id]);
+    }
+    await client.query('COMMIT');
+    res.json({ ok: true, amount, all_returned: left === 0 });
+  } catch (e) {
+    await client.query('ROLLBACK').catch(() => {});
+    next(e);
+  } finally { client.release(); }
+});
+
 // Sotuvchi faqat o'z savdosini, admin xohlagan savdoni bekor qiladi
 router.post('/:id/cancel', anyAuth, async (req, res, next) => {
   try {
@@ -267,21 +353,6 @@ router.post('/:id/cancel', anyAuth, async (req, res, next) => {
     }
     const receipt = await buildReceipt(s.id);
     notifyCancel(receipt, byName, req.body.reason).catch(() => {});
-    res.json({ ok: true });
-  } catch (e) { next(e); }
-});
-
-// Chekni qayta chop etish
-router.post('/:id/reprint', anyAuth, async (req, res, next) => {
-  try {
-    const { rows } = await q('SELECT id FROM sales WHERE id = $1', [req.params.id]);
-    if (!rows[0]) throw new Error('Savdo topilmadi');
-    // Admin eski chekni lotin yoki kiril yozuvda qayta chop etishi mumkin
-    const script = req.body && (req.body.script === 'cyrillic' || req.body.script === 'latin') ? req.body.script : null;
-    if (script) await q('UPDATE sales SET receipt_script = $1 WHERE id = $2', [script, req.params.id]);
-    await q('UPDATE sales SET reprint_count = reprint_count + 1 WHERE id = $1', [req.params.id]);
-    const receipt = await buildReceipt(req.params.id);
-    broadcast({ type: 'print', receipt, reprint: true });
     res.json({ ok: true });
   } catch (e) { next(e); }
 });

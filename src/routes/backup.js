@@ -11,15 +11,27 @@ router.use(express.json({ limit: '120mb' }));
 /* Har bir jadval uchun aniq ustunlar. Import ham aynan shu tartibda yozadi,
    shuning uchun backup faylida ortiqcha/yetishmayotgan ustun muammo bo'lmaydi. */
 const TABLES = [
-  { name: 'sellers', columns: ['id', 'name', 'pin_hash', 'is_active', 'created_at', 'phone', 'pin_view', 'is_system', 'salary_amount', 'salary_currency', 'hired_at', 'tg_chat_id', 'salary_seen_at'] },
-  { name: 'products', columns: ['id', 'name', 'price', 'currency', 'image', 'image_mime', 'created_by', 'created_at', 'is_deleted'], binary: ['image'] },
-  { name: 'customers', columns: ['id', 'name', 'phone', 'first_seller_id', 'created_at', 'debt_uzs'] },
-  { name: 'sales', columns: ['id', 'seller_id', 'customer_id', 'customer_name', 'total_uzs', 'usd_rate', 'is_cancelled', 'cancelled_by', 'cancelled_at', 'cancel_reason', 'reprint_count', 'created_at', 'payment_method', 'old_debt_uzs', 'receipt_script'] },
-  { name: 'sale_items', columns: ['id', 'sale_id', 'product_id', 'product_name', 'qty', 'price_orig', 'currency', 'price_uzs', 'line_total_uzs', 'base_price_uzs'] },
+  { name: 'sellers', columns: ['id', 'name', 'pin_hash', 'is_active', 'created_at', 'phone', 'pin_view', 'is_system', 'salary_amount', 'salary_currency', 'hired_at', 'tg_chat_id', 'salary_seen_at', 'tg_token'] },
+  { name: 'products', columns: ['id', 'name', 'price', 'currency', 'image', 'image_mime', 'created_by', 'created_at', 'is_deleted', 'recipe_output'], binary: ['image'] },
+  { name: 'customers', columns: ['id', 'name', 'phone', 'first_seller_id', 'created_at', 'debt_uzs', 'tg_chat_id', 'tg_username'] },
+  { name: 'sales', columns: ['id', 'seller_id', 'customer_id', 'customer_name', 'total_uzs', 'usd_rate', 'is_cancelled', 'cancelled_by', 'cancelled_at', 'cancel_reason', 'reprint_count', 'created_at', 'payment_method', 'old_debt_uzs', 'receipt_script', 'due_date'] },
+  { name: 'sale_items', columns: ['id', 'sale_id', 'product_id', 'product_name', 'qty', 'price_orig', 'currency', 'price_uzs', 'line_total_uzs', 'base_price_uzs', 'orig_qty'] },
+  { name: 'sale_returns', columns: ['id', 'sale_id', 'sale_item_id', 'product_name', 'qty', 'amount_uzs', 'by_name', 'reason', 'created_at'] },
   { name: 'customer_payments', columns: ['id', 'customer_id', 'amount_uzs', 'kind', 'note', 'by_name', 'debt_after_uzs', 'created_at'] },
   { name: 'employee_tx', columns: ['id', 'seller_id', 'type', 'amount_uzs', 'orig_amount', 'currency', 'usd_rate', 'note', 'by_name', 'created_at'] },
   { name: 'invites', columns: ['id', 'token', 'name', 'phone', 'salary_amount', 'salary_currency', 'created_by', 'used_by', 'used_at', 'expires_at', 'created_at'] },
-  { name: 'settings', columns: ['id', 'shop_name', 'shop_phone', 'usd_rate', 'jwt_secret', 'admin_password_hash', 'phone_1', 'phone_2', 'receipt_title', 'printer_mode', 'printer_host', 'printer_port', 'printer_share', 'printer_name'], single: true }
+  { name: 'settings', columns: ['id', 'shop_name', 'shop_phone', 'usd_rate', 'jwt_secret', 'admin_password_hash', 'phone_1', 'phone_2', 'receipt_title', 'printer_mode', 'printer_host', 'printer_port', 'printer_share', 'printer_name', 'admin_tg_chat_id', 'attendance_token', 'work_hours_per_day', 'work_days_per_month'], single: true },
+  { name: 'branding', columns: ['id', 'logo', 'logo_mime', 'avatar', 'avatar_mime', 'v', 'admin_name'], binary: ['logo', 'avatar'] },
+  { name: 'staff_users', columns: ['id', 'name', 'username', 'pass_hash', 'role', 'is_active', 'created_at'] },
+  { name: 'dealers', columns: ['id', 'name', 'phone', 'tg_token', 'tg_chat_id', 'is_deleted', 'created_at', 'source'] },
+  { name: 'materials', columns: ['id', 'name', 'unit', 'price_uzs', 'is_deleted', 'created_at'] },
+  { name: 'material_receipts', columns: ['id', 'dealer_id', 'note', 'by_name', 'by_role', 'status', 'priced_at', 'created_at'] },
+  { name: 'material_receipt_items', columns: ['id', 'receipt_id', 'material_id', 'qty', 'unit_price_uzs'] },
+  { name: 'dealer_payments', columns: ['id', 'dealer_id', 'amount_uzs', 'note', 'by_name', 'created_at'] },
+  { name: 'product_materials', columns: ['product_id', 'material_id', 'qty', 'qty_input', 'unit_input', 'loss_pct'], noId: true },
+  { name: 'production_batches', columns: ['id', 'product_id', 'qty', 'note', 'by_name', 'by_role', 'created_at'] },
+  { name: 'material_usage', columns: ['id', 'material_id', 'batch_id', 'qty', 'kind', 'note', 'by_name', 'created_at'] },
+  { name: 'attendance', columns: ['id', 'seller_id', 'work_date', 'check_in', 'check_out'] }
 ];
 
 const DATA_TABLES = TABLES.filter(t => !t.single);
@@ -47,7 +59,7 @@ router.get('/export', adminOnly, async (req, res, next) => {
   try {
     const tables = {};
     for (const t of TABLES) {
-      const { rows } = await q(`SELECT ${t.columns.map(c => '"' + c + '"').join(', ')} FROM ${t.name} ORDER BY id`);
+      const { rows } = await q(`SELECT ${t.columns.map(c => '"' + c + '"').join(', ')} FROM ${t.name} ORDER BY ${t.noId ? '1' : 'id'}`);
       tables[t.name] = rows.map(row => {
         const o = {};
         for (const c of t.columns) {
@@ -99,7 +111,7 @@ router.post('/import', adminOnly, async (req, res, next) => {
 
     // Barcha ma'lumot jadvallari tozalanadi (tranzaksiya ichida — xato bo'lsa hammasi qaytadi)
     await client.query(
-      'TRUNCATE TABLE employee_tx, invites, sale_items, sales, customer_payments, customers, products, sellers RESTART IDENTITY CASCADE');
+      'TRUNCATE TABLE sale_returns, branding, material_usage, production_batches, attendance, product_materials, material_receipt_items, material_receipts, dealer_payments, materials, dealers, staff_users, employee_tx, invites, sale_items, sales, customer_payments, customers, products, sellers RESTART IDENTITY CASCADE');
 
     const imported = {};
     for (const t of DATA_TABLES) {
@@ -120,7 +132,7 @@ router.post('/import', adminOnly, async (req, res, next) => {
     if (!imported.settings) imported.settings = 1;
 
     // ID'lar to'qnashmasligi uchun ketma-ketliklar tiklanadi
-    for (const t of DATA_TABLES) {
+    for (const t of DATA_TABLES.filter(x => !x.noId)) {
       await client.query(
         `SELECT setval(pg_get_serial_sequence('${t.name}', 'id'),
            coalesce((SELECT max(id) FROM ${t.name}), 0) + 1, false)`);

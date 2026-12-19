@@ -51,6 +51,8 @@ app.use(express.json({ limit: '25mb' }));
 app.use('/api/auth', authRoutes);
 app.use('/api/products', productRoutes);
 app.use('/api/sales', saleRoutes);
+app.use('/api', require('./src/routes/branding'));
+app.use('/api', require('./src/routes/factory'));
 app.use('/api', employeeRoutes);
 app.use('/api', adminRoutes);
 

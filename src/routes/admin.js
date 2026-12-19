@@ -136,7 +136,7 @@ router.post('/sellers/:id/salary', adminOnly, async (req, res, next) => {
 // Xodim moliyaviy tarixi + balans (admin ko'rinishi)
 router.get('/sellers/:id/ledger', adminOnly, async (req, res, next) => {
   try {
-    const s = (await q(`SELECT id, name, phone, salary_amount, salary_currency, to_char(hired_at,'YYYY-MM-DD') AS hired_at FROM sellers WHERE id = $1 AND is_system = false`, [req.params.id])).rows[0];
+    const s = (await q(`SELECT id, name, phone, salary_amount, salary_currency, is_active, pin_view, to_char(hired_at,'YYYY-MM-DD') AS hired_at FROM sellers WHERE id = $1 AND is_system = false`, [req.params.id])).rows[0];
     if (!s) throw new Error('Xodim topilmadi');
     const txs = (await q(`
       SELECT id, type, amount_uzs, orig_amount, currency, note, by_name,
@@ -147,7 +147,7 @@ router.get('/sellers/:id/ledger', adminOnly, async (req, res, next) => {
         coalesce(sum(amount_uzs) FILTER (WHERE type='oylik'),0) AS oylik,
         coalesce(sum(amount_uzs) FILTER (WHERE type='avans'),0) AS avans FROM employee_tx WHERE seller_id = $1`, [req.params.id])).rows[0];
     res.json({
-      seller: { id: s.id, name: s.name, phone: s.phone || '', salary_amount: Number(s.salary_amount), salary_currency: s.salary_currency || 'UZS', hired_at: s.hired_at },
+      seller: { id: s.id, name: s.name, phone: s.phone || '', salary_amount: Number(s.salary_amount), salary_currency: s.salary_currency || 'UZS', hired_at: s.hired_at, is_active: s.is_active, pin_view: s.pin_view || '' },
       balance_uzs: bal, total_oylik: Number(sums.oylik), total_avans: Number(sums.avans),
       txs: txs.map(t => ({ id: t.id, type: t.type, amount_uzs: Number(t.amount_uzs), orig_amount: Number(t.orig_amount), currency: t.currency, note: t.note, by_name: t.by_name, t: t.t }))
     });
@@ -237,7 +237,8 @@ router.get('/customers', adminOnly, async (req, res, next) => {
       ? ` AND EXISTS (SELECT 1 FROM sales v2 WHERE v2.customer_id = c.id AND v2.is_cancelled = false AND ${dateConds.join(' AND ')})`
       : '';
     const { rows } = await q(`
-      SELECT c.id, c.name, c.phone, c.debt_uzs, s.name AS first_seller,
+      SELECT c.id, c.name, c.phone, c.debt_uzs, s.name AS first_seller, c.tg_chat_id IS NOT NULL AS from_bot, c.tg_username,
+        c.created_at > now() - interval '3 days' AS is_new,
         to_char((c.created_at AT TIME ZONE '${TZ}'), 'YYYY-MM-DD') AS first_seen,
         count(v.id) FILTER (WHERE v.is_cancelled = false) AS visits,
         coalesce(sum(v.total_uzs) FILTER (WHERE v.is_cancelled = false), 0) AS total_spent,
@@ -246,20 +247,20 @@ router.get('/customers', adminOnly, async (req, res, next) => {
       LEFT JOIN sellers s ON s.id = c.first_seller_id
       LEFT JOIN sales v ON v.customer_id = c.id
       WHERE ${s.where}${debtOnly}${dateCond}
-      GROUP BY c.id, c.name, c.phone, c.debt_uzs, s.name, c.created_at
+      GROUP BY c.id, c.name, c.phone, c.debt_uzs, s.name, c.created_at, c.tg_chat_id, c.tg_username
       ORDER BY ${s.rank ? s.rank + ', ' : ''}${order}
       LIMIT 500`, params);
-    const tot = (await q('SELECT count(*) AS c, count(*) FILTER (WHERE debt_uzs > 0) AS d, coalesce(sum(debt_uzs), 0) AS s FROM customers')).rows[0];
+    const tot = (await q('SELECT count(*) AS c, count(*) FILTER (WHERE debt_uzs > 0) AS d, coalesce(sum(debt_uzs), 0) AS s, count(*) FILTER (WHERE tg_chat_id IS NOT NULL) AS b FROM customers')).rows[0];
     // Tanlangan ro'yxatning (filtrlangan) umumiy qarzi
     const shownDebt = rows.reduce((a, r) => a + Number(r.debt_uzs || 0), 0);
     const shownDebtors = rows.filter(r => Number(r.debt_uzs) > 0).length;
     res.json({
-      total: Number(tot.c), debtors: Number(tot.d), debt_sum: Number(tot.s),
+      total: Number(tot.c), debtors: Number(tot.d), debt_sum: Number(tot.s), from_bot: Number(tot.b),
       shown_debt: shownDebt, shown_debtors: shownDebtors, shown: rows.length,
       customers: rows.map(r => ({
         id: r.id, name: r.name, phone: r.phone, first_seller: r.first_seller, first_seen: r.first_seen,
         visits: Number(r.visits), total_spent: Number(r.total_spent), last_visit: r.last_visit,
-        debt_uzs: Number(r.debt_uzs)
+        debt_uzs: Number(r.debt_uzs), from_bot: r.from_bot, tg_username: r.tg_username, is_new: r.is_new
       }))
     });
   } catch (e) { next(e); }
@@ -293,7 +294,8 @@ router.get('/customers/export.xlsx', adminOnly, async (req, res, next) => {
       ? ` AND EXISTS (SELECT 1 FROM sales v2 WHERE v2.customer_id = c.id AND v2.is_cancelled = false AND ${dateConds.join(' AND ')})`
       : '';
     const { rows } = await q(`
-      SELECT c.id, c.name, c.phone, c.debt_uzs, s.name AS first_seller,
+      SELECT c.id, c.name, c.phone, c.debt_uzs, s.name AS first_seller, c.tg_chat_id IS NOT NULL AS from_bot, c.tg_username,
+        c.created_at > now() - interval '3 days' AS is_new,
         to_char((c.created_at AT TIME ZONE '${TZ}'), 'YYYY-MM-DD') AS first_seen,
         count(v.id) FILTER (WHERE v.is_cancelled = false) AS visits,
         coalesce(sum(v.total_uzs) FILTER (WHERE v.is_cancelled = false), 0) AS total_spent,
@@ -302,7 +304,7 @@ router.get('/customers/export.xlsx', adminOnly, async (req, res, next) => {
       LEFT JOIN sellers s ON s.id = c.first_seller_id
       LEFT JOIN sales v ON v.customer_id = c.id
       WHERE ${s.where}${debtOnly}${dateCond}
-      GROUP BY c.id, c.name, c.phone, c.debt_uzs, s.name, c.created_at
+      GROUP BY c.id, c.name, c.phone, c.debt_uzs, s.name, c.created_at, c.tg_chat_id, c.tg_username
       ORDER BY ${s.rank ? s.rank + ', ' : ''}${order}
       LIMIT 10000`, params);
     const st = await getSettings();
@@ -408,7 +410,8 @@ router.post('/customers', anyAuth, async (req, res, next) => {
 router.get('/customers/:id/history', adminOnly, async (req, res, next) => {
   try {
     const { rows } = await q(`
-      SELECT c.id, c.name, c.phone, c.debt_uzs, s.name AS first_seller,
+      SELECT c.id, c.name, c.phone, c.debt_uzs, s.name AS first_seller, c.tg_chat_id IS NOT NULL AS from_bot, c.tg_username,
+        c.created_at > now() - interval '3 days' AS is_new,
         to_char((c.created_at AT TIME ZONE '${TZ}'), 'YYYY-MM-DD') AS first_seen
       FROM customers c LEFT JOIN sellers s ON s.id = c.first_seller_id
       WHERE c.id = $1`, [req.params.id]);
@@ -671,8 +674,28 @@ router.get('/stats/dashboard', adminOnly, async (req, res, next) => {
       SELECT v.id, v.customer_name, v.total_uzs, v.payment_method, v.is_cancelled, sel.name AS seller_name,
         to_char((v.created_at AT TIME ZONE '${TZ}'), 'YYYY-MM-DD') AS d, to_char((v.created_at AT TIME ZONE '${TZ}'), 'HH24:MI') AS t
       FROM sales v JOIN sellers sel ON sel.id = v.seller_id ORDER BY v.id DESC LIMIT 6`)).rows;
+    // Eng ko'p xarid qilgan mijozlar (bekor qilinmagan savdolar bo'yicha)
+    const topCust = (await q(`SELECT c.id, c.name, c.phone, count(v.id) AS c, coalesce(sum(v.total_uzs), 0) AS s
+      FROM sales v JOIN customers c ON c.id = v.customer_id
+      WHERE v.is_cancelled = false GROUP BY c.id, c.name, c.phone HAVING coalesce(sum(v.total_uzs), 0) > 0 ORDER BY s DESC LIMIT 8`)).rows;
+    // Qarzdorlar: eng katta qarz birinchi; eng yaqin qaytarish sanasi bilan
+    const debtors = (await q(`SELECT c.id, c.name, c.phone, c.debt_uzs,
+        (SELECT to_char(min(v.due_date), 'YYYY-MM-DD') FROM sales v WHERE v.customer_id = c.id AND v.payment_method = 'nasiya' AND v.is_cancelled = false AND v.due_date IS NOT NULL) AS due
+      FROM customers c WHERE c.debt_uzs > 0 ORDER BY c.debt_uzs DESC LIMIT 8`)).rows;
+    // 7 kundan beri xarid qilmagan xaridorlar (kamida bitta savdosi bo'lgan, eng uzoq kutganlar birinchi)
+    const idleAll = (await q(`SELECT c.id, c.name, c.phone, c.debt_uzs,
+        (max(v.created_at) AT TIME ZONE '${TZ}')::date AS last_d,
+        (${TODAY} - (max(v.created_at) AT TIME ZONE '${TZ}')::date) AS days
+      FROM customers c JOIN sales v ON v.customer_id = c.id AND v.is_cancelled = false
+      GROUP BY c.id, c.name, c.phone, c.debt_uzs
+      HAVING (${TODAY} - (max(v.created_at) AT TIME ZONE '${TZ}')::date) >= 7
+      ORDER BY days DESC`)).rows;
     const st = await getSettings();
     res.json({
+      idle: { total: idleAll.length, list: idleAll.slice(0, 12).map(r => ({ id: r.id, name: r.name, phone: r.phone || '', debt: Number(r.debt_uzs || 0),
+        last: new Date(r.last_d).toLocaleDateString('sv-SE'), days: Number(r.days) })) },
+      top_customers: topCust.map(r => ({ id: r.id, name: r.name, phone: r.phone || '', c: Number(r.c), s: Number(r.s) })),
+      debtors: debtors.map(r => ({ id: r.id, name: r.name, phone: r.phone || '', debt: Number(r.debt_uzs), due: r.due || null })),
       series: {
         days: days.map(r => ({ k: r.k, s: Number(r.s), c: Number(r.c) })),
         months: months.map(r => ({ k: r.k, s: Number(r.s), c: Number(r.c) }))

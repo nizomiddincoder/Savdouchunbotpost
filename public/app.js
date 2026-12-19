@@ -77,6 +77,7 @@ const IC = {
   trendUp: '<path d="m22 7-8.5 8.5-5-5L2 17"/><path d="M16 7h6v6"/>',
   image: '<rect x="3" y="3" width="18" height="18" rx="2.5"/><circle cx="9" cy="9" r="2"/><path d="m21 15-5-5L5 21"/>',
   database: '<ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/>',
+  send: '<path d="M22 2 11 13"/><path d="M22 2 15 22l-4-9-9-4z"/>',
   lock: '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
   backspace: '<path d="M21 5H9l-6 7 6 7h12a1 1 0 0 0 1-1V6a1 1 0 0 0-1-1z"/><path d="m17 9-6 6M11 9l6 6"/>',
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
@@ -94,7 +95,8 @@ function icon(n, cls) {
 function esc(s) {
   return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
-function fmt(n) { return Math.round(Number(n) || 0).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ' '); }
+// Pul formati: minglar bo'sh joy bilan, manfiy son "−" (minus belgisi) bilan
+function fmt(n) { const v = Math.round(Number(n) || 0); return (v < 0 ? '−' : '') + Math.abs(v).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ' '); }
 function money(n) { return fmt(n) + " so'm"; }
 function fmtUsd(n) { return (Number(n) || 0).toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ' ').replace('.', ','); }
 function fmtShort(n) {
@@ -108,7 +110,7 @@ function initials(name) {
   const p = String(name || '?').trim().split(/\s+/);
   return ((p[0] || '?')[0] + (p[1] ? p[1][0] : '')).toUpperCase();
 }
-const AV_COLORS = ['#178a4f', '#e08a12', '#3b6fd8', '#c2417a', '#7c4fd6', '#0f8b8d', '#b8572a'];
+const AV_COLORS = ['#2563EB', '#0EA5E9', '#6366F1', '#8B5CF6', '#14B8A6', '#EC4899', '#F97316'];
 function avatar(name, size) {
   let h = 0; for (const c of String(name || '')) h = (h * 31 + c.charCodeAt(0)) >>> 0;
   return '<span class="avatar"' + ' style="background:' + AV_COLORS[h % AV_COLORS.length] + (size ? ';width:' + size + 'px;height:' + size + 'px' : '') + '">' + esc(initials(name)) + '</span>';
@@ -126,11 +128,12 @@ function todayStr() { return new Date().toLocaleDateString('sv-SE'); }
 function niceDate(d) { const x = new Date(d); return x.getDate() + ' ' + UZ_MONTHS[x.getMonth()] + ', ' + x.getFullYear(); }
 
 /* ===== Tungi rejim ===== */
-let THEME = localStorage.getItem('theme') || 'light';
-function applyTheme() { document.body.classList.toggle('dark', THEME === 'dark'); }
+// Mavzu <html data-theme="..."> orqali; tanlov localStorage['crm-theme'] da
+let THEME = localStorage.getItem('crm-theme') || localStorage.getItem('theme') || 'light';
+function applyTheme() { document.documentElement.setAttribute('data-theme', THEME === 'dark' ? 'dark' : 'light'); }
 function toggleTheme() {
   THEME = THEME === 'dark' ? 'light' : 'dark';
-  localStorage.setItem('theme', THEME);
+  localStorage.setItem('crm-theme', THEME);
   applyTheme();
   document.querySelectorAll('.btnTheme').forEach(b => {
     b.innerHTML = icon(THEME === 'dark' ? 'sun' : 'moon');
@@ -248,10 +251,15 @@ function hl(text, q) {
 }
 
 let toastT;
+// toast(xabar, true) — muvaffaqiyat; toast(xabar) — xato; yoki tur: 'success' | 'error' | 'warning' | 'info'
+const TOAST_IC = { success: 'checkCircle', error: 'alert', warning: 'alert', info: 'info' };
 function toast(msg, ok) {
+  const type = typeof ok === 'string' ? ok : (ok ? 'success' : 'error');
   let t = $('toast');
-  if (!t) { t = document.createElement('div'); t.id = 'toast'; t.className = 'toast'; t.setAttribute('role', 'status'); document.body.appendChild(t); }
-  t.innerHTML = (ok ? icon('checkCircle', 's') : '') + '<span>' + esc(msg) + '</span>';
+  if (!t) { t = document.createElement('div'); t.id = 'toast'; t.setAttribute('role', 'status'); document.body.appendChild(t); }
+  t.className = 'toast ' + type;
+  t.innerHTML = icon(TOAST_IC[type] || 'info') + '<span>' + esc(msg) + '</span>';
+  void t.offsetWidth;
   t.classList.add('show');
   clearTimeout(toastT);
   toastT = setTimeout(() => t.classList.remove('show'), 2800);
@@ -312,7 +320,7 @@ function askModal(title, opts = {}) {
     openModal(
       '<h3>' + (opts.danger ? icon('alert') : '') + esc(title) + '</h3>' +
       (opts.text ? '<div class="muted">' + esc(opts.text) + '</div>' : '') +
-      (opts.input ? '<input class="inp" id="askInp" placeholder="' + esc(opts.placeholder || '') + '"' + (opts.numeric ? ' inputmode="numeric"' : '') + '>' : '') +
+      (opts.input ? '<input class="inp" id="askInp" placeholder="' + esc(opts.placeholder || '') + '" value="' + esc(opts.value || '') + '"' + (opts.numeric ? ' inputmode="numeric"' : '') + '>' : '') +
       '<div class="modal-btns">' +
       '<button class="btn ghost" id="askNo">Bekor qilish</button>' +
       '<button class="btn ' + (opts.danger ? 'danger' : '') + '" id="askYes">' + esc(opts.okText || 'Tasdiqlash') + '</button></div>'
@@ -386,52 +394,106 @@ function logout() {
 }
 async function confirmLogout() { if (await askModal('Tizimdan chiqmoqchimisiz?', { okText: 'Chiqish' })) logout(); }
 
+// Kirish sahifasi fon animatsiyasi: zarrachalar + kursor yorug'ligi (sahifa almashsa o'zi to'xtaydi)
+function initLoginFx() {
+  const panel = document.getElementById('panelLeft'), canvas = document.getElementById('cyberCanvas'), glow = document.getElementById('cursorGlow');
+  if (!panel || !canvas) return;
+  const ctx = canvas.getContext('2d');
+  let w, h, parts = [];
+  const resize = () => {
+    w = canvas.width = panel.clientWidth; h = canvas.height = panel.clientHeight;
+    parts = Array.from({ length: Math.floor(w * h / 22000) }, () => ({
+      x: Math.random() * w, y: Math.random() * h, vx: (Math.random() - .5) * .25, vy: (Math.random() - .5) * .25,
+      s: Math.random() * 1.8 + .8, a: Math.random() * .5 + .15 }));
+  };
+  resize();
+  window.addEventListener('resize', resize);
+  const draw = () => {
+    if (!canvas.isConnected) { window.removeEventListener('resize', resize); return; }
+    ctx.clearRect(0, 0, w, h);
+    parts.forEach(p => {
+      p.x = (p.x + p.vx + w) % w; p.y = (p.y + p.vy + h) % h;
+      ctx.beginPath(); ctx.arc(p.x, p.y, p.s, 0, 6.2832); ctx.fillStyle = 'rgba(56,189,248,' + p.a + ')'; ctx.fill();
+    });
+    requestAnimationFrame(draw);
+  };
+  requestAnimationFrame(draw);
+  panel.addEventListener('mousemove', e => {
+    const r = panel.getBoundingClientRect();
+    glow.style.transform = 'translate(' + (e.clientX - r.left - r.width / 2) + 'px,' + (e.clientY - r.top - r.height / 2) + 'px)';
+    panel.classList.add('glow-active');
+  });
+  panel.addEventListener('mouseleave', () => panel.classList.remove('glow-active'));
+}
+
 function renderLogin() {
   app.innerHTML =
-    '<div class="login-wrap"><div class="login-card">' +
-    '<div class="logo">' + icon('cart') + '</div><h2>Savdo</h2>' +
-    '<div class="muted sm">Sotuvchi PIN kodini kiriting</div>' +
-    '<div class="pin-dots" id="pinDots" aria-live="polite"></div>' +
-    '<div class="numpad" id="numpad">' +
-    [1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => '<button class="np-btn" data-k="' + n + '">' + n + '</button>').join('') +
-    '<button class="np-btn" data-k="del" aria-label="O\'chirish">' + icon('backspace') + '</button>' +
-    '<button class="np-btn" data-k="0">0</button>' +
-    '<button class="np-btn ok" data-k="ok" aria-label="Tasdiqlash">' + icon('check') + '</button>' +
-    '</div>' +
-    '<button class="link-btn" id="adminToggle">' + icon('lock', 's') + 'Admin kirish</button>' +
-    '<form id="adminForm" class="admin-form" hidden>' +
-    '<input class="inp" id="aUser" placeholder="Login" autocomplete="username">' +
-    '<input class="inp" id="aPass" type="password" placeholder="Parol" autocomplete="current-password">' +
-    '<button class="btn big" type="submit">Kirish</button></form>' +
-    '<div><button class="link-btn btnScript no-trans">' + (SCRIPT === 'latin' ? 'Кирилл' : 'Lotin') + '</button></div>' +
-    '</div></div>';
+    '<div class="auth-split">' +
+    '<button class="icon-btn btnTheme auth-theme" title="' + (THEME === 'dark' ? 'Kunduzgi rejim' : 'Tungi rejim') + '" aria-label="Rejimni almashtirish">' + icon(THEME === 'dark' ? 'sun' : 'moon') + '</button>' +
+    '<div class="panel-left" id="panelLeft">' +
+    '<div class="cyber-bg-layer"><div class="cyber-wave cyber-wave-1"></div><div class="cyber-wave cyber-wave-2"></div>' +
+    '<div class="bg-glass-cards"><div class="bg-glass-card bg-card-3"></div><div class="bg-glass-card bg-card-2"></div><div class="bg-glass-card bg-card-1"></div></div>' +
+    '<div class="bg-dot-matrix">' + '<span></span>'.repeat(20) + '</div>' +
+    '<svg class="bg-growth-svg" viewBox="0 0 360 440" fill="none"><defs>' +
+    '<linearGradient id="arrowGrad" x1="0%" y1="100%" x2="100%" y2="0%"><stop offset="0%" stop-color="#2563EB" stop-opacity="0.15"/><stop offset="50%" stop-color="#38BDF8" stop-opacity="0.8"/><stop offset="100%" stop-color="#FFFFFF"/></linearGradient>' +
+    '<linearGradient id="meshGrad" x1="0%" y1="100%" x2="100%" y2="0%"><stop offset="0%" stop-color="#1E40AF" stop-opacity="0.1"/><stop offset="100%" stop-color="#38BDF8" stop-opacity="0.4"/></linearGradient></defs>' +
+    '<line x1="60" y1="410" x2="170" y2="330" stroke="url(#meshGrad)" stroke-width="1.2" stroke-dasharray="3 3"/><line x1="170" y1="330" x2="230" y2="390" stroke="url(#meshGrad)"/><line x1="170" y1="330" x2="250" y2="280" stroke="url(#meshGrad)" stroke-width="1.2"/><line x1="250" y1="280" x2="315" y2="230" stroke="url(#meshGrad)"/><line x1="230" y1="390" x2="310" y2="360" stroke="url(#meshGrad)"/><line x1="310" y1="360" x2="315" y2="230" stroke="url(#meshGrad)"/>' +
+    '<path d="M 40 420 Q 160 350 250 280 T 340 190" stroke="url(#arrowGrad)" stroke-width="2.2" fill="none"/><polygon points="340,190 326,197 332,186" fill="#fff"/>' +
+    '<circle cx="60" cy="410" r="3" fill="#38BDF8" opacity=".6"/><circle cx="170" cy="330" class="node-big-pulse" fill="#fff"/><circle cx="230" cy="390" r="3" fill="#60A5FA" opacity=".7"/><circle cx="250" cy="280" class="node-pulse-circle" fill="#38BDF8"/><circle cx="310" cy="360" r="3" fill="#60A5FA" opacity=".6"/><circle cx="315" cy="230" class="node-big-pulse" fill="#fff"/></svg>' +
+    '<canvas id="cyberCanvas"></canvas></div>' +
+    '<div class="cursor-glow" id="cursorGlow"></div>' +
+    '<div class="panel-foreground">' +
+    '<div class="brand-row"><div class="brand-logo"><span class="brand-logo-ic">' + icon('cart') + '</span>Savdo</div><div class="brand-tagline">Sotuv. Qarz. Hisobot.</div></div>' +
+    '<div class="panel-hero">' +
+    '<span class="panel-eyebrow"><span class="live-dot"></span> Real-vaqtda ishlaydigan tizim</span>' +
+    '<h1 class="panel-title">Do\'koningizni <span class="accent">yagona tizimda</span> boshqaring</h1>' +
+    '<p class="panel-subtitle">Sotuvlar, mijozlar, qarzdorlar va xodimlar — barchasi bitta boshqaruv panelida, real vaqtda yangilanadi.</p>' +
+    '<div class="panel-features">' +
+    [['receipt', 'Tezkor sotuv va chek', 'Mahsulotni tanlang, chek bir zumda chiqadi'],
+     ['wallet', 'Nasiya va qarzdorlar nazorati', 'To\'lovlar tarixi va qolgan qarz real vaqtda'],
+     ['users', 'Sotuvchilar va oyliklar', 'Har bir sotuvchi bo\'yicha tahlil va hisobot'],
+     ['chart', 'Hisobotlar va Excel', 'Sotuv statistikasi, Excelga yuklash va zaxira nusxa'],
+     ['send', 'Telegram bot', 'Har bir sotuv xabari guruhga avtomatik tushadi']
+    ].map(f => '<div class="panel-feature"><div class="panel-feature-icon">' + icon(f[0]) + '</div><div><div class="panel-feature-title">' + f[1] + '</div><div class="panel-feature-desc">' + f[2] + '</div></div></div>').join('') +
+    '</div></div>' +
+    '<div class="panel-strip">' +
+    '<div class="panel-strip-item"><div class="panel-strip-value">Real-vaqt</div><div class="panel-strip-label">Ma\'lumot yangilanishi</div></div>' +
+    '<div class="panel-strip-item"><div class="panel-strip-value">Xavfsiz kirish</div><div class="panel-strip-label">Login va parol</div></div>' +
+    '<div class="panel-strip-item"><div class="panel-strip-value">Chek</div><div class="panel-strip-label">Avtomatik chop etish</div></div>' +
+    '<div class="panel-strip-item"><div class="panel-strip-value">Zaxira</div><div class="panel-strip-label">Backup va tiklash</div></div>' +
+    '</div></div></div>' +
+    '<div class="panel-right"><div class="auth-card">' +
+    '<div class="auth-logo">' + icon('cart') + '</div><h2>Xush kelibsiz</h2>' +
+    '<div class="muted sm">Hisobingizga kirish uchun ma\'lumotlaringizni kiriting</div>' +
+    '<form id="adminForm" class="admin-form" novalidate>' +
+    '<label class="auth-lbl">Login<span class="auth-inp">' + icon('user') + '<input id="aUser" placeholder="admin" autocomplete="username" autofocus></span></label>' +
+    '<label class="auth-lbl">Parol<span class="auth-inp">' + icon('lock') + '<input id="aPass" type="password" placeholder="••••••••" autocomplete="current-password"><button type="button" class="auth-eye" id="aEye" tabindex="-1" aria-label="Parolni ko\'rsatish">' + icon('eye') + '</button></span></label>' +
+    '<div class="auth-lbl">Xavfsizlik tekshiruvi<div class="captcha-row"><div class="captcha-q" id="capQ"></div>' +
+    '<input class="inp captcha-a" id="capA" inputmode="numeric" autocomplete="off" placeholder="Javob">' +
+    '<button type="button" class="captcha-refresh" id="capR" aria-label="Boshqa savol">' + icon('refresh') + '</button></div></div>' +
+    '<button class="btn big auth-submit" type="submit">' + icon('lock', 's') + ' Kirish</button></form>' +
+    '<div class="auth-foot"><button class="link-btn btnScript no-trans">' + (SCRIPT === 'latin' ? 'Кирилл' : 'Lotin') + '</button></div>' +
+    '</div></div></div>';
+  initLoginFx();
+  fetch('/api/branding/info').then(r => r.json()).then(i => { const b = document.querySelector('.brand-logo-ic'); if (i.has_logo && b) { b.classList.add('has-img'); b.innerHTML = '<img class="brand-img" alt="" src="/api/branding/logo?v=' + i.v + '">'; } }).catch(() => {});
+  document.onkeydown = null;
 
-  let pin = '';
-  const dots = $('pinDots');
-  const upd = () => { dots.innerHTML = [0, 1, 2, 3].map(i => '<span class="dot' + (i < pin.length ? ' on' : '') + '"></span>').join(''); };
-  upd();
-  const press = async k => {
-    if (k === 'del') pin = pin.slice(0, -1);
-    else if (k === 'ok') return;
-    else if (pin.length < 4) pin += k;
-    upd();
-    if (pin.length === 4) {
-      try { saveLogin(await api('/auth/login-pin', { method: 'POST', body: { pin } })); }
-      catch (err) { toast(err.message); pin = ''; upd(); }
-    }
+  let capSum = 0;
+  const newCaptcha = () => {
+    const a = Math.floor(Math.random() * 8) + 2, b = Math.floor(Math.random() * 7) + 1;
+    capSum = a + b; $('capQ').textContent = a + ' + ' + b + ' ='; $('capA').value = '';
   };
-  $('numpad').onclick = e => { const b = e.target.closest('.np-btn'); if (b) press(b.dataset.k); };
-  document.onkeydown = e => {
-    if (!$('numpad') || document.activeElement.tagName === 'INPUT') return;
-    if (/^\d$/.test(e.key)) press(e.key);
-    else if (e.key === 'Backspace') press('del');
-  };
-  $('adminToggle').onclick = () => { const f = $('adminForm'); f.hidden = !f.hidden; if (!f.hidden) $('aUser').focus(); };
+  newCaptcha();
+  $('capR').onclick = newCaptcha;
+  $('aEye').onclick = () => { const p = $('aPass'); p.type = p.type === 'password' ? 'text' : 'password'; };
   $('adminForm').onsubmit = async e => {
     e.preventDefault();
+    if (!$('aUser').value.trim()) return toast('Loginni kiriting');
+    if (!$('aPass').value) return toast('Parolni kiriting');
+    if (Number($('capA').value.trim()) !== capSum) { toast('Xavfsizlik savoliga noto\'g\'ri javob'); newCaptcha(); return; }
     try {
-      saveLogin(await api('/auth/login-admin', { method: 'POST', body: { username: $('aUser').value, password: $('aPass').value } }));
-    } catch (err) { toast(err.message); }
+      saveLogin(await api('/auth/login-admin', { method: 'POST', body: { username: $('aUser').value.trim(), password: $('aPass').value } }));
+    } catch (err) { toast(err.message); newCaptcha(); }
   };
 }
 
@@ -541,6 +603,7 @@ async function openCart() {
   const items = cartItems();
   if (!items.length) return;
   let pay = 'naqd';
+  let dueDate = dueDefault();
   const customPrice = {};   // product_id -> sotuvchi o'zgartirgan narx (UZS)
   openModal(
     '<h3>' + icon('cart') + 'Savat</h3>' +
@@ -566,6 +629,7 @@ async function openCart() {
     '<div class="seg" id="paySel">' +
     Object.keys(PAY).map(k => '<button type="button" class="' + (k === 'naqd' ? 'on' : '') + '" data-pay="' + k + '">' + icon(PAY[k].ic) + PAY[k].label + '</button>').join('') +
     '</div>' +
+    '<div id="dueRow" hidden><label class="lbl" for="dueInp">Qaytarish sanasi</label><input class="inp" type="date" id="dueInp" min="' + todayStr() + '" value="' + dueDefault() + '"></div>' +
     '<div class="total-row"><span>Jami:</span><b id="cartTotalEl"></b></div>' +
     '<div class="total-row total-debt" id="debtTotalRow" hidden><span>Umumiy (eski nasiya bilan):</span><b id="debtTotalEl"></b></div>' +
     '<button class="btn big" id="btnSell" style="margin-top:10px">' + icon('check') + 'Sotish</button>'
@@ -584,7 +648,7 @@ async function openCart() {
     $('cartList').innerHTML = cartItems().map(it => {
       const pr = priceOf(it);
       return '<div class="cart-row" data-id="' + it.p.id + '">' +
-        '<div class="cr-name">' + esc(it.p.name) + priceEditor(it.p.id, it.p.price_uzs, pr) + '</div>' +
+        '<div class="cr-name">' + esc(it.p.name) + '<div class="muted sm num">' + fmt(pr) + ' so\'m</div></div>' +
         '<div class="cr-qty"><button class="qbtn" data-act="minus" aria-label="Kamaytirish">' + icon('minus') + '</button>' +
         '<input class="qv-inp" data-pid="' + it.p.id + '" type="number" min="1" max="' + QTY_MAX + '" step="1" inputmode="numeric" value="' + it.qty + '" aria-label="Soni">' +
         '<button class="qbtn" data-act="plus" aria-label="Ko\'paytirish">' + icon('plus') + '</button></div>' +
@@ -594,6 +658,8 @@ async function openCart() {
   };
   const recalc = () => {
     $('cartTotalEl').textContent = money(total());
+    $('dueRow').hidden = pay !== 'nasiya';
+    dueDate = $('dueInp').value || dueDate;
     const old = selected ? Number(selected.debt || 0) : 0;
     const box = $('debtBox');
     if (old > 0) { box.hidden = false; box.innerHTML = icon('book', 's') + '<span>' + esc(selected.name) + 'ning eski nasiyasi: <b>' + money(old) + '</b>' + (USD_RATE > 0 ? ' <span class="muted">(' + '$' + fmtUsd(usdOf(old)) + ')</span>' : '') + '</span>'; }
@@ -790,6 +856,7 @@ async function openCart() {
           }),
           customer_id: cust.id,
           payment_method: pay,
+          due_date: pay === 'nasiya' ? dueDate : undefined,
           script: SCRIPT
         }
       });
@@ -811,41 +878,18 @@ function openSuccess(r, onClose) {
     '<div class="m-icon">' + icon('check') + '</div>' +
     '<h3 style="justify-content:center">Sotildi!</h3>' +
     '<div class="receipt-mini">' +
-    '<div><b>Chek ' + chekNo(r.receipt_no) + '</b></div>' +
+    '<div><b>Savdo ' + chekNo(r.receipt_no) + '</b></div>' +
     '<div class="muted sm">' + esc(r.customer_name) + ' · ' + r.items.length + ' ta mahsulot · ' + payLabel(r.payment_method) + '</div>' +
     '<div class="ok-total">' + money(r.total_uzs) + '</div>' +
     (r.payment_method === 'nasiya' && oldDebt > 0
       ? '<div class="muted sm">Eski nasiya: ' + money(oldDebt) + usdTail(oldDebt) + '</div>' +
-        '<div class="ok-total" style="color:var(--danger);font-size:18px">Umumiy nasiya: ' + money(r.total_with_debt_uzs) + usdTail(r.total_with_debt_uzs) + '</div>'
-      : (oldDebt > 0 ? '<div class="sm" style="color:var(--danger)">Eski nasiyasi bor: ' + money(oldDebt) + usdTail(oldDebt) + '</div>' : '')) +
+        '<div class="ok-total" style="color:var(--danger-strong);font-size:18px">Umumiy nasiya: ' + money(r.total_with_debt_uzs) + usdTail(r.total_with_debt_uzs) + '</div>'
+      : (oldDebt > 0 ? '<div class="sm" style="color:var(--danger-strong)">Eski nasiyasi bor: ' + money(oldDebt) + usdTail(oldDebt) + '</div>' : '')) +
     '</div>' +
-    '<div class="muted sm" style="text-align:center">Chek printerga yuborildi. Chiqmagan bo\'lsa — qayta chop eting.</div>' +
-    '<div class="modal-btns">' +
-    '<button class="btn ghost" id="btnReprint">' + icon('printer', 's') + 'Qayta chop etish</button>' +
-    '<button class="btn" id="btnOk2">Yangi savdo</button></div>'
+    '<div class="modal-btns"><button class="btn" id="btnOk2">Yangi savdo</button></div>'
   );
-  $('btnReprint').onclick = () => reprint(r.receipt_no);
   $('btnOk2').onclick = () => { closeModal(); if (onClose) onClose(); };
   $('btnOk2').focus();
-}
-
-async function reprint(id, script) {
-  try {
-    await api('/sales/' + id + '/reprint', { method: 'POST', body: script ? { script } : {} });
-    toast('Chek printerga yuborildi', true);
-  } catch (e) { toast(e.message); }
-}
-
-async function confirmCancel(id, after) {
-  const reason = await askModal('Chek ' + chekNo(id) + ' bekor qilinsinmi?', {
-    input: true, placeholder: 'Sabab (ixtiyoriy)', okText: 'Bekor qilish', danger: true
-  });
-  if (reason === null) return;
-  try {
-    await api('/sales/' + id + '/cancel', { method: 'POST', body: { reason } });
-    toast('Chek bekor qilindi', true);
-    if (after) after();
-  } catch (e) { toast(e.message); }
 }
 
 /* ===== Mahsulot qo'shish / tahrirlash ===== */
@@ -953,14 +997,14 @@ function openImportModal() {
       document.querySelector('#modalRoot .modal').innerHTML =
         '<h3>' + icon('checkCircle') + 'Import yakuni</h3>' +
         '<div class="stat-cards">' +
-        '<div class="scard"><div class="sc-l">Qo\'shildi</div><div class="sc-v" style="color:var(--acc)">' + r.added + '</div></div>' +
+        '<div class="scard"><div class="sc-l">Qo\'shildi</div><div class="sc-v" style="color:var(--success-strong)">' + r.added + '</div></div>' +
         '<div class="scard"><div class="sc-l">O\'tkazildi</div><div class="sc-v" style="color:var(--muted)">' + r.skipped.length + '</div></div>' +
-        '<div class="scard"><div class="sc-l">Xato</div><div class="sc-v" style="color:var(--danger)">' + r.failed.length + '</div></div>' +
+        '<div class="scard"><div class="sc-l">Xato</div><div class="sc-v" style="color:var(--danger-strong)">' + r.failed.length + '</div></div>' +
         '</div>' +
         ((r.skipped.length || r.failed.length) ?
           '<div class="panel" style="max-height:220px;overflow-y:auto;background:var(--soft2)">' +
           r.skipped.map(s => '<div class="li-row"><span>' + s.row + '-qator: ' + esc(s.name) + '</span><span class="muted sm">' + esc(s.reason) + '</span></div>').join('') +
-          r.failed.map(f => '<div class="li-row"><span>' + f.row + '-qator: ' + esc(f.name) + '</span><span class="sm" style="color:var(--danger)">' + esc(f.reason) + '</span></div>').join('') +
+          r.failed.map(f => '<div class="li-row"><span>' + f.row + '-qator: ' + esc(f.name) + '</span><span class="sm" style="color:var(--danger-strong)">' + esc(f.reason) + '</span></div>').join('') +
           '</div>' : '') +
         '<div style="height:14px"></div><button class="btn big" id="impOk">Tushundim</button>';
       $('impOk').onclick = () => { closeModal(); renderTab('products'); };
@@ -992,8 +1036,7 @@ async function renderKabinet() {
     '<div id="mySales">' + (d.recent.length ? d.recent.map(s => sellerSaleRow(s)).join('') : '<div class="muted">Hali savdo yo\'q</div>') + '</div></div>';
   $('kBack').onclick = renderSeller;
   $('mySales').onclick = e => {
-    const v = e.target.closest('[data-view]'); if (v) return receiptModal(+v.dataset.view);
-    const rp = e.target.closest('[data-rep]'); if (rp) return reprint(+rp.dataset.rep);
+    const v = e.target.closest('[data-view]'); if (v) return saleDetail(+v.dataset.view);
     const cn = e.target.closest('[data-can]'); if (cn) return confirmCancel(+cn.dataset.can, renderKabinet);
   };
 }
@@ -1001,7 +1044,6 @@ async function renderKabinet() {
 function saleActs(s) {
   return '<div class="acts">' +
     '<button class="icon-btn sm flat" data-view="' + s.id + '" title="Ko\'rish" aria-label="Ko\'rish">' + icon('eye', 's') + '</button>' +
-    '<button class="icon-btn sm flat" data-rep="' + s.id + '" title="Qayta chop etish" aria-label="Qayta chop etish">' + icon('printer', 's') + '</button>' +
     (s.is_cancelled ? '' : '<button class="icon-btn sm flat danger" data-can="' + s.id + '" title="Bekor qilish" aria-label="Bekor qilish">' + icon('ban', 's') + '</button>') +
     '</div>';
 }
@@ -1013,65 +1055,167 @@ function sellerSaleRow(s) {
     '<div style="text-align:right"><b>' + money(s.total_uzs) + '</b>' + saleActs(s) + '</div></div>';
 }
 
-/* ===== Chek ko'rish ===== */
-async function receiptModal(id) {
-  let r;
-  try { r = await api('/sales/' + id + '/receipt'); } catch (e) { return toast(e.message); }
+/* ===== Savdo tafsiloti + qisman qaytarish ===== */
+async function saleDetail(id) {
+  let d;
+  try { d = await api('/sales/' + id + '/detail'); } catch (e) { return toast(e.message); }
+  const canRet = !d.is_cancelled && d.items.some(i => i.qty > 0);
+  const info = (l, v) => '<div><div class="muted sm">' + l + '</div><b>' + v + '</b></div>';
+  const status = d.is_cancelled ? '<span class="badge b-no">Bekor qilingan</span>'
+    : d.returned_uzs > 0 ? '<span class="badge b-warn">Qisman qaytarilgan</span>' : '<span class="badge b-ok">Sotilgan</span>';
   openModal(
-    '<div class="paper">' +
-    '<div class="p-shop">' + esc(r.shop_name) + '</div>' +
-    (r.shop_phone ? '<div class="p-phone">' + esc(r.shop_phone) + '</div>' : '') +
-    '<div class="p-sep"></div>' +
-    '<div class="p-row"><span>Chek ' + chekNo(r.receipt_no) + '</span><span>' + esc(r.datetime_local) + '</span></div>' +
-    '<div class="p-row"><span>Sotuvchi</span><b>' + esc(r.seller_name) + (r.seller_phone ? ' · ' + esc(r.seller_phone) : '') + '</b></div>' +
-    '<div class="p-row"><span>Xaridor</span><b>' + esc(r.customer_name) + '</b></div>' +
-    (r.customer_phone ? '<div class="p-row"><span>Telefon</span><b>' + esc(r.customer_phone) + '</b></div>' : '') +
-    '<div class="p-row"><span>To\'lov</span><b>' + payLabel(r.payment_method) + '</b></div>' +
-    '<div class="p-sep"></div>' +
-    r.items.map(i => '<div class="p-item"><span>' + esc(i.name) + ' ×' + i.qty + '</span><span>' + fmt(i.line_total_uzs) + '</span></div>').join('') +
-    '<div class="p-sep"></div>' +
-    '<div class="p-row p-total"><span>JAMI</span><b>' + money(r.total_uzs) + '</b></div>' +
-    (Number(r.old_debt_uzs || 0) > 0
-      ? '<div class="p-row"><span>Eski nasiya</span><b>' + money(r.old_debt_uzs) + '</b></div>' +
-        (r.payment_method === 'nasiya'
-          ? '<div class="p-row p-total" style="color:#c42f2f"><span>UMUMIY NASIYA</span><b>' + money(r.total_with_debt_uzs) + '</b></div>'
-          : '<div class="p-row"><span>Qarzingiz (eslatma)</span><b>' + money(r.old_debt_uzs) + '</b></div>')
-      : '') +
-    (r.is_cancelled
-      ? '<div class="p-cancel">BEKOR QILINGAN — ' + esc(r.cancelled_by || '') + ', ' + esc(r.cancelled_at || '') +
-        (r.cancel_reason ? ' (' + esc(r.cancel_reason) + ')' : '') + '</div>'
-      : '') +
-    '</div>' +
-    (ME && ME.role === 'admin'
-      ? '<div class="modal-btns"><button class="btn" id="mRepLat">' + icon('printer', 's') + 'Lotin</button>' +
-        '<button class="btn" id="mRepCyr">' + icon('printer', 's') + 'Кирилл</button></div>'
-      : '<button class="btn big" id="mReprint">' + icon('printer', 's') + 'Qayta chop etish</button>') +
-    '<div style="height:8px"></div>' +
-    '<button class="btn ghost big" id="mClose">Yopish</button>'
-  );
-  const rl = $('mRepLat');
-  if (rl) {
-    rl.onclick = () => reprint(r.receipt_no, 'latin');
-    $('mRepCyr').onclick = () => reprint(r.receipt_no, 'cyrillic');
-  } else {
-    $('mReprint').onclick = () => reprint(r.receipt_no);
-  }
-  $('mClose').onclick = closeModal;
+    '<h3>Chek ' + chekNo(d.id) + ' ' + status + '</h3>' +
+    '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:12px;margin:10px 0 14px">' +
+    info('Xaridor', esc(d.customer_name) + (d.customer_phone ? '<div class="muted sm" style="font-weight:400">' + esc(d.customer_phone) + '</div>' : '')) +
+    info('Sotuvchi', esc(d.seller_name)) + info('Vaqt', esc(d.created_at)) + info('To\'lov', payLabel(d.payment_method)) + (d.due_date ? info('Qaytarish sanasi', esc(d.due_date)) : '') + '</div>' +
+    (d.is_cancelled ? '<div class="hint" style="color:var(--danger-strong)">' + esc(d.cancelled_by || '') + ' bekor qilgan, ' + esc(d.cancelled_at || '') + (d.cancel_reason ? ' — ' + esc(d.cancel_reason) : '') + '</div>' : '') +
+    '<div class="table-wrap"><table class="table"><thead><tr><th>Mahsulot</th><th class="r">Narxi</th><th class="r">Sotilgan</th><th class="r">Qaytarilgan</th><th class="r">Summa</th>' +
+    (canRet ? '<th></th>' : '') + '</tr></thead><tbody>' +
+    d.items.map(i => '<tr><td><b>' + esc(i.name) + '</b></td><td class="r num">' + fmt(i.price) + '</td><td class="r num">' + i.orig_qty + '</td>' +
+      '<td class="r num">' + (i.returned ? '<span style="color:var(--warning-strong)">' + i.returned + '</span>' : '<span class="muted">—</span>') + '</td>' +
+      '<td class="r num"><b>' + fmt(i.total) + '</b></td>' +
+      (canRet ? '<td class="r" data-rcell="' + i.id + '" data-max="' + i.qty + '" data-p="' + i.price + '">' + (i.qty > 0 ? '<button class="btn ghost sm" data-ropen="' + i.id + '">' + icon('arrowL', 's') + 'Qaytarish</button>' : '<span class="muted sm">hammasi qaytgan</span>') + '</td>' : '') + '</tr>').join('') +
+    '</tbody></table></div>' +
+    '<div style="display:flex;justify-content:space-between;align-items:center;margin-top:12px"><span class="muted">Jami summa' + (d.returned_uzs > 0 ? ' (qaytarishdan keyin)' : '') + '</span><b class="num" style="font-size:18px">' + money(d.total_uzs) + '</b></div>' +
+    (d.returned_uzs > 0 ? '<div style="display:flex;justify-content:space-between;margin-top:4px" class="muted sm"><span>Dastlabki summa</span><span class="num">' + money(d.original_uzs) + '</span></div>' +
+      '<div style="display:flex;justify-content:space-between;margin-top:2px;color:var(--warning-strong)" class="sm"><span>Qaytarilgan</span><span class="num">− ' + money(d.returned_uzs) + '</span></div>' : '') +
+    (d.returns.length ? '<div class="p-title" style="margin:14px 0 4px">Qaytarishlar tarixi</div>' + d.returns.map(r =>
+      '<div class="li-row"><div><b>' + esc(r.name) + '</b> × ' + r.qty + '<div class="muted sm">' + esc(r.t) + ' · ' + esc(r.by || '') + (r.reason ? ' · ' + esc(r.reason) : '') + '</div></div><b class="num">− ' + money(r.amount) + '</b></div>').join('') : '') +
+    (canRet ? '<div id="srBox" hidden><input class="inp" id="srReason" placeholder="Qaytarish sababi (ixtiyoriy)" style="margin-top:12px">' +
+      '<div id="srSum" class="muted sm" style="margin-top:6px"></div></div>' : '') +
+    '<div class="modal-btns" style="flex-wrap:wrap">' +
+    (canRet ? '<button class="btn" id="srGo" hidden disabled>' + icon('check', 's') + 'Qaytarishni tasdiqlash</button>' : '') +
+    '<button class="btn ghost" id="srClose">Yopish</button></div>', true);
+  $('srClose').onclick = closeModal;
+  if (!canRet) return;
+  const read = () => [...document.querySelectorAll('[data-rq]')].map(el => {
+    let n = parseInt(el.value, 10); if (!(n > 0)) n = 0;
+    return { id: +el.dataset.rq, qty: Math.min(n, +el.dataset.max), price: +el.dataset.p, el };
+  }).filter(x => x.qty > 0);
+  const upd = () => {
+    const l = read(), sum = l.reduce((a, x) => a + x.qty * x.price, 0);
+    $('srSum').innerHTML = l.length ? 'Qaytariladi: <b>' + l.reduce((a, x) => a + x.qty, 0) + ' dona</b> · <b>' + money(sum) + '</b>' + (d.payment_method === 'nasiya' ? ' (qarzdan yechiladi)' : '') : 'Qaytariladigan miqdorni kiriting';
+    $('srGo').disabled = !l.length;
+  };
+  const sync = () => { const any = !!document.querySelector('[data-rq]'); $('srBox').hidden = !any; $('srGo').hidden = !any; upd(); };
+  // «Qaytarish» tugmasi bosilgandagina katak ochiladi
+  document.querySelectorAll('[data-rcell]').forEach(td => {
+    const id = td.dataset.rcell, max = +td.dataset.max, btnHtml = td.innerHTML;
+    td.onclick = e => {
+      if (e.target.closest('[data-ropen]')) {
+        td.innerHTML = '<span style="display:inline-flex;gap:4px;align-items:center"><input class="inp" data-rq="' + id + '" data-max="' + max + '" data-p="' + td.dataset.p + '" inputmode="numeric" placeholder="1 – ' + max + '" value="' + max + '" style="width:76px;text-align:right"><button class="icon-btn sm flat" data-rclose="1" title="Bekor qilish" aria-label="Bekor qilish">' + icon('x', 's') + '</button></span>';
+        const el = td.querySelector('[data-rq]');
+        el.oninput = () => { if (parseInt(el.value, 10) > max) el.value = max; upd(); };
+        el.focus(); el.select(); sync();
+      } else if (e.target.closest('[data-rclose]')) { td.innerHTML = btnHtml; sync(); }
+    };
+  });
+  $('srGo').onclick = async () => {
+    const l = read(); if (!l.length) return;
+    $('srGo').disabled = true;
+    try {
+      const r = await api('/sales/' + id + '/return', { method: 'POST', body: { items: l.map(x => ({ id: x.id, qty: x.qty })), reason: $('srReason').value } });
+      toast(r.all_returned ? 'Hammasi qaytarildi, chek bekor qilindi' : 'Qaytarildi: ' + money(r.amount), true);
+      if (typeof refreshAfterSale === 'function') refreshAfterSale();
+      saleDetail(id);
+    } catch (e) { toast(e.message); $('srGo').disabled = false; }
+  };
 }
-
+// Orqadagi sahifani yangilaydi (admin: joriy bo'lim, sotuvchi: kabinet)
+function refreshAfterSale() {
+  if (ME && ME.role === 'admin') { if (typeof renderTab === 'function') renderTab(ADMIN_TAB); }
+  else if (typeof renderKabinet === 'function' && $('mySales')) renderKabinet();
+}
 /* ==========================================================
    ADMIN PANEL
    ========================================================== */
+// [kalit, nom, ikonka, sidebar ikonka rangi] — rang bo'limni tez tanib olish uchun
 const ADMIN_TABS = [
-  ['dash', 'Boshqaruv', 'grid'],
-  ['pos', 'Sotuv', 'cart'],
-  ['sales', 'Savdolar', 'receipt'],
-  ['products', 'Mahsulotlar', 'box'],
-  ['customers', 'Xaridorlar', 'users'],
-  ['sellers', 'Xodimlar', 'user'],
-  ['settings', 'Sozlamalar', 'settings']
+  ['dash', 'Boshqaruv', 'grid', '#38BDF8'],
+  ['pos', 'Sotuv', 'cart', '#FBBF24'],
+  ['sales', 'Savdolar', 'receipt', '#60A5FA'],
+  ['products', 'Mahsulotlar', 'box', '#A78BFA'],
+  ['customers', 'Xaridorlar', 'users', '#10B981'],
+  ['sellers', 'Xodimlar', 'user', '#F472B6'],
+  ['settings', 'Sozlamalar', 'settings', '#94A3B8']
 ];
+if (typeof fInit === 'function') fInit(); // factory.js: yangi bo'limlar
 let SHOP_NAME = '';
+/* ===== Tashkilot logotipi va admin rasmi ===== */
+let BRAND = { has_logo: false, v: 1, avatar: null };
+const logoHtml = fallback => BRAND.has_logo ? '<img class="brand-img" alt="" src="/api/branding/logo?v=' + BRAND.v + '">' : fallback;
+const meAvatarHtml = (name, size) => BRAND.avatar
+  ? '<span class="avatar avatar-img" style="width:' + size + 'px;height:' + size + 'px"><img alt="" src="' + BRAND.avatar + '"></span>'
+  : avatar(name, size);
+let SET_SEC = 'org';
+async function loadBrand() { try { BRAND = await api('/branding/me'); if (BRAND.admin_name && ME) ME.name = BRAND.admin_name; } catch (e) { /* rasm bo'lmasa ham panel ishlaydi */ } }
+// Rasmni brauzerda kichraytiradi: logo — nisbati saqlanadi (PNG, shaffoflik), admin rasmi — kvadrat kesiladi (JPG)
+function imageToDataUrl(file, opt) {
+  return new Promise((resolve, reject) => {
+    if (!/^image\/(png|jpe?g|webp)$/i.test(file.type)) return reject(new Error('Faqat PNG, JPG yoki WEBP rasm tanlang'));
+    const img = new Image(), url = URL.createObjectURL(file);
+    img.onload = () => {
+      URL.revokeObjectURL(url);
+      const c = document.createElement('canvas'), ctx = c.getContext('2d');
+      if (opt.square) {
+        const s = Math.min(img.width, img.height), out = Math.min(opt.max, s);
+        c.width = c.height = out;
+        ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, out, out);
+        ctx.drawImage(img, (img.width - s) / 2, (img.height - s) / 2, s, s, 0, 0, out, out);
+        return resolve(c.toDataURL('image/jpeg', 0.9));
+      }
+      const k = Math.min(1, opt.max / Math.max(img.width, img.height));
+      c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+      if (opt.jpeg) { ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height); }
+      ctx.drawImage(img, 0, 0, c.width, c.height);
+      resolve(opt.jpeg ? c.toDataURL('image/jpeg', 0.85) : c.toDataURL('image/png'));
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('Rasmni o\'qib bo\'lmadi')); };
+    img.src = url;
+  });
+}
+function brandPanelHtml(kind) {
+  const logo = BRAND.has_logo ? '<img src="/api/branding/logo?v=' + BRAND.v + '" alt="">' : '<span class="muted sm">Logo yo\'q</span>';
+  const av = BRAND.avatar ? '<img src="' + BRAND.avatar + '" alt="">' : '<span class="muted sm">Rasm yo\'q</span>';
+  const lg = '<div class="brand-card"><div class="brand-prev logo">' + logo + '</div><b>Tashkilot logotipi</b><div class="muted sm">Menyu va kirish sahifasida ko\'rinadi</div>' +
+    '<div class="acts"><button class="btn sm" id="blUp">' + icon('upload', 's') + (BRAND.has_logo ? 'O\'zgartirish' : 'Yuklash') + '</button>' +
+    (BRAND.has_logo ? '<button class="btn ghost sm danger" id="blDel">' + icon('trash', 's') + '</button>' : '') + '</div></div>';
+  const ad = '<div class="brand-card"><div class="brand-prev round">' + av + '</div><b>Admin rasmi</b><div class="muted sm">Chap pastdagi profilda ko\'rinadi</div>' +
+    '<div class="acts"><button class="btn sm" id="baUp">' + icon('upload', 's') + (BRAND.avatar ? 'O\'zgartirish' : 'Yuklash') + '</button>' +
+    (BRAND.avatar ? '<button class="btn ghost sm danger" id="baDel">' + icon('trash', 's') + '</button>' : '') + '</div></div>';
+  return kind === 'org'
+    ? '<section class="panel">' + panelHead('Tashkilot logotipi', 'Menyu va kirish sahifasida ko\'rinadi', 'store') + '<div class="brand-grid">' + lg + '</div></section>'
+    : '<section class="panel">' + panelHead('Admin profili', 'Ism-familiya va rasm', 'user') +
+      '<label class="lbl" for="adName">Ism va familiya</label><input class="inp" id="adName" maxlength="60" value="' + esc(BRAND.admin_name || '') + '" placeholder="Masalan: Aziz Karimov">' +
+      '<div class="modal-btns" style="margin:10px 0 16px"><button class="btn" id="adNameSave">' + icon('check', 's') + 'Saqlash</button></div>' +
+      '<div class="brand-grid">' + ad + '</div></section>';
+}
+function bindBrandPanel() {
+  const pick = (kind, opt) => {
+    const f = $('brFile'); f.value = '';
+    f.onchange = async () => {
+      if (!f.files[0]) return;
+      try {
+        const image = await imageToDataUrl(f.files[0], opt);
+        await api('/branding/' + kind, { method: 'PUT', body: { image } });
+        toast('Saqlandi', true); await loadBrand(); renderAdmin('settings');
+      } catch (e) { toast(e.message); }
+    };
+    f.click();
+  };
+  const del = async kind => { try { await api('/branding/' + kind, { method: 'DELETE' }); toast('O\'chirildi', true); await loadBrand(); renderAdmin('settings'); } catch (e) { toast(e.message); } };
+  if ($('adNameSave')) $('adNameSave').onclick = async () => {
+    try {
+      const r = await api('/branding/admin-name', { method: 'PUT', body: { name: $('adName').value } });
+      ME.name = r.name || ME.name; toast('Saqlandi', true); await loadBrand(); renderAdmin('settings');
+    } catch (e) { toast(e.message); }
+  };
+  if ($('blUp')) $('blUp').onclick = () => pick('logo', { max: 512 });
+  if ($('baUp')) $('baUp').onclick = () => pick('avatar', { max: 320, square: true });
+  if ($('blDel')) $('blDel').onclick = () => del('logo');
+  if ($('baDel')) $('baDel').onclick = () => del('avatar');
+}
+
 
 let NAV_COLLAPSED = localStorage.getItem('nav') === 'off';
 
@@ -1079,18 +1223,20 @@ async function renderAdmin(tab) {
   document.onkeydown = null;
   ADMIN_TAB = tab || ADMIN_TAB;
   if (!SHOP_NAME || !USD_RATE) { try { const st = await api('/settings'); SHOP_NAME = st.shop_name; setRate(st.usd_rate); } catch (e) { SHOP_NAME = SHOP_NAME || 'Savdo'; } }
+  await loadBrand();
   app.innerHTML =
     '<div class="adm' + (NAV_COLLAPSED ? ' collapsed' : '') + '" id="admShell">' +
     '<aside class="side">' +
     '<div class="side-head">' +
-    '<div class="brand"><span class="brand-mark">' + icon('cart') + '</span><span class="brand-txt">' + esc(SHOP_NAME || 'Savdo') + '</span></div>' +
+    '<div class="brand"><span class="brand-mark' + (BRAND.has_logo ? ' has-img' : '') + '">' + logoHtml(icon('cart')) + '</span><span class="brand-txt">' + esc(SHOP_NAME || 'Savdo') + '</span></div>' +
     '<button class="icon-btn flat side-toggle" id="navToggle" title="Menyuni yig\'ish / ochish" aria-label="Menyuni yig\'ish yoki ochish">' + icon('panelLeft') + '</button>' +
     '</div>' +
     '<nav class="side-nav" id="tabs" aria-label="Bo\'limlar">' +
-    ADMIN_TABS.map(t => '<button class="' + (t[0] === ADMIN_TAB ? 'on' : '') + '" data-tab="' + t[0] + '" title="' + t[1] + '"' + (t[0] === ADMIN_TAB ? ' aria-current="page"' : '') + '>' + icon(t[2]) + '<span class="nav-txt">' + t[1] + '</span></button>').join('') +
+    '<div class="side-sec-t">Bo\'limlar</div>' +
+    ADMIN_TABS.map(t => '<button class="' + (t[0] === ADMIN_TAB ? 'on' : '') + '" data-tab="' + t[0] + '" title="' + t[1] + '"' + (t[0] === ADMIN_TAB ? ' aria-current="page"' : '') + '><span class="nav-icon-box" style="--c:' + t[3] + '">' + icon(t[2]) + '</span><span class="nav-txt">' + t[1] + '</span></button>').join('') +
     '</nav>' +
     '<div class="side-foot">' +
-    '<div class="side-user">' + avatar(ME.name || 'Admin', 38) + '<span class="me-name">' + esc(ME.name || 'Admin') + '</span></div>' +
+    '<div class="side-user">' + meAvatarHtml(ME.name || 'Admin', 34) + '<span class="me-name"><b>' + esc(ME.name || 'Admin') + '</b><span class="me-role">Administrator</span></span></div>' +
     '<div class="side-acts">' + scriptBtnHtml() + themeBtnHtml() +
     '<button class="icon-btn" id="btnLogout" title="Chiqish" aria-label="Chiqish">' + icon('logout') + '</button>' +
     '</div></div>' +
@@ -1134,15 +1280,17 @@ function arrowBtn(tab, label) {
 async function renderTab(tab) {
   const el = $('adminContent');
   if (!el) return;
-  el.innerHTML = '<div class="empty" style="margin-top:60px">Yuklanmoqda...</div>';
+  // Spinner o'rniga skeleton
+  el.innerHTML = '<div aria-busy="true" aria-label="Yuklanmoqda"><div class="skel h"></div><div class="panel"><div class="skel" style="width:60%"></div><div class="skel"></div><div class="skel" style="width:85%"></div><div class="skel" style="width:70%"></div></div></div>';
   el.onclick = null;
   if (tab !== 'pos' && tab !== 'customers') document.onkeydown = null;
   try {
-    if (tab === 'dash') await renderDash(el);
+    if (tab === 'dash') { await renderDash(el); if (typeof fDashExtra === 'function') await fDashExtra(el); }
+    else if (typeof FTABS !== 'undefined' && FTABS[tab]) await FTABS[tab](el);
     else if (tab === 'pos') await renderPos(el);
     else if (tab === 'sales') await renderSalesTab(el);
     else if (tab === 'products') await renderProductsTab(el);
-    else if (tab === 'sellers') await renderSellersTab(el);
+    else if (tab === 'sellers') await (typeof fStaffHub === 'function' ? fStaffHub(el) : renderSellersTab(el));
     else if (tab === 'customers') await renderCustomersTab(el);
     else if (tab === 'settings') await renderSettingsTab(el);
   } catch (e) {
@@ -1192,9 +1340,10 @@ function splitMoney(n) {
 }
 
 async function renderDash(el) {
-  const d = await api('/stats/dashboard');
+  const [d, att0] = await Promise.all([api('/stats/dashboard'), api('/attendance/matrix').catch(() => null)]);
   setRate(d.usd_rate);
   const today = todayStr();
+  let att = att0;
   const month = today.slice(0, 7);
   const prevDay = d.series.days.length > 1 ? d.series.days[d.series.days.length - 2].s : 0;
   const dayDelta = prevDay > 0 ? Math.round((d.day.s - prevDay) / prevDay * 100) : null;
@@ -1217,7 +1366,7 @@ async function renderDash(el) {
     '<section class="panel c-week"><div class="p-sub">Bu oygi savdo</div>' +
     '<div class="big-num" style="margin-top:6px"><span class="num">' + fmtShort(d.month.s) + '</span>' +
     '<span class="chip-up">' + d.month.c + ' ta chek</span></div>' +
-    (dayDelta !== null ? '<div class="p-sub" style="margin-top:6px">Kechagiga nisbatan: <b style="color:' + (dayDelta >= 0 ? 'var(--acc)' : 'var(--danger)') + '">' + (dayDelta >= 0 ? '+' : '') + dayDelta + '%</b></div>' : '') +
+    (dayDelta !== null ? '<div class="p-sub" style="margin-top:6px">Kechagiga nisbatan: <b style="color:' + (dayDelta >= 0 ? 'var(--success-strong)' : 'var(--danger-strong)') + '">' + (dayDelta >= 0 ? '+' : '') + dayDelta + '%</b></div>' : '') +
     (d.day.cc ? '<div class="p-sub" style="margin-top:4px">Bugun bekor: ' + d.day.cc + ' ta · ' + money(d.day.cs) + '</div>' : '') +
     '</section>' +
 
@@ -1239,29 +1388,36 @@ async function renderDash(el) {
         '<div class="pr-bar"><i style="width:' + pct + '%"></i></div></div></div>';
     }).join('') + '</div></section>' +
 
-    // Oxirgi savdolar
-    '<section class="panel c-recent">' + panelHead('Oxirgi savdolar', 'So\'nggi cheklar tarixi', '', arrowBtn('sales', 'Barcha savdolar')) +
-    (d.recent.length ? '<div class="table-wrap"><table class="table"><thead><tr><th>Xaridor</th><th>Sana</th><th>Vaqt</th><th>Holat</th><th class="r">Summa</th></tr></thead><tbody id="recentBody">' +
-      d.recent.map(s => '<tr data-view="' + s.id + '" style="cursor:pointer">' +
-        '<td><div class="t-name">' + avatar(s.customer_name, 34) + '<div><b>' + esc(s.customer_name) + '</b><div class="sub">' + chekNo(s.id) + ' · ' + esc(s.seller_name) + '</div></div></div></td>' +
-        '<td>' + esc(s.d) + '</td><td>' + esc(s.t) + '</td>' +
-        '<td>' + (s.is_cancelled ? '<span class="badge b-no">Bekor</span>' : '<span class="badge b-ok">' + payLabel(s.payment_method) + '</span>') + '</td>' +
-        '<td class="r num"><b>' + money(s.total_uzs) + '</b></td></tr>').join('') +
-      '</tbody></table></div>' : '<div class="empty">' + icon('receipt') + 'Hali savdo yo\'q</div>') + '</section>' +
-
-    // Nasiya
-    '<section class="panel c-debt">' + panelHead('Nasiya (qarzlar)', 'Xaridorlarning umumiy qarzi', 'book') +
-    '<div class="big-num"><span class="num" style="color:' + (d.debt.s > 0 ? 'var(--danger)' : 'inherit') + '">' + fmt(d.debt.s) + '</span><span class="dec" style="font-size:18px">so\'m</span></div>' +
-    (USD_RATE > 0 && d.debt.s > 0 ? '<div class="p-sub" style="margin-top:2px">≈ $' + fmtUsd(usdOf(d.debt.s)) + '</div>' : '') +
-    '<div class="p-sub" style="margin:6px 0 14px">' + d.debt.c + ' ta qarzdor · jami ' + d.debt.customers + ' ta xaridor</div>' +
-    '<button class="btn soft big" id="btnDebtors">' + icon('users', 's') + 'Qarzdorlarni ko\'rish</button></section>' +
-
-    // Sotuvchilar reytingi
-    '<section class="panel c-sellers">' + panelHead('Sotuvchilar', 'Bu oy reytingi', '', arrowBtn('sellers', 'Sotuvchilar')) +
-    (d.sellers.length ? d.sellers.slice(0, 4).map((s, i) =>
-      '<div class="li-row"><div class="t-name">' + avatar(s.name, 34) + '<div><b>' + esc(s.name) + '</b><div class="sub">' + s.c + ' ta chek</div></div></div>' +
-      '<b class="num">' + fmtShort(s.s) + '</b></div>').join('') : '<div class="muted sm">Bu oy hali savdo yo\'q</div>') +
+    // Ikki yarim: eng ko'p xarid qilgan mijozlar | Nasiya
+    '<div class="c-split">' +
+    '<section class="panel">' + panelHead('Eng ko\'p xarid qilgan mijozlar', 'Jami xaridi bo\'yicha', 'users', arrowBtn('customers', 'Xaridorlar')) +
+    (d.top_customers.length ? d.top_customers.map((c, i) =>
+      '<div class="li-row"><div class="t-name"><span class="rank-n num">' + (i + 1) + '</span>' + avatar(c.name, 36) + '<div><b>' + esc(c.name) + '</b><div class="sub">' + c.c + ' ta savdo' + (c.phone ? ' · ' + esc(c.phone) : '') + '</div></div></div>' +
+      '<b class="num">' + money(c.s) + '</b></div>').join('') : '<div class="empty">' + icon('users') + 'Hali savdo yo\'q</div>') +
     '</section>' +
+    '<section class="panel">' + panelHead('Nasiya (qarzlar)', d.debt.c + ' ta qarzdor · jami ' + d.debt.customers + ' ta xaridor', 'book', arrowBtn('customers', 'Qarzdorlar')) +
+    '<div class="big-num"><span class="num" style="color:' + (d.debt.s > 0 ? 'var(--danger-strong)' : 'inherit') + '">' + fmt(d.debt.s) + '</span><span class="dec" style="font-size:18px">so\'m</span>' +
+    (USD_RATE > 0 && d.debt.s > 0 ? '<span class="muted sm" style="margin-left:10px">≈ $' + fmtUsd(usdOf(d.debt.s)) + '</span>' : '') + '</div>' +
+    '<div style="margin-top:10px">' + (d.debtors.length ? d.debtors.map(c => {
+      const late = c.due && c.due < today;
+      return '<div class="li-row"><div class="t-name">' + avatar(c.name, 36) + '<div><b>' + esc(c.name) + '</b><div class="sub">' + (c.phone ? esc(c.phone) : 'telefon yo\'q') +
+        (c.due ? ' · <span style="' + (late ? 'color:var(--danger-strong);font-weight:600' : '') + '">' + esc(c.due) + ' gacha' + (late ? ' (muddati o\'tgan)' : '') + '</span>' : '') + '</div></div></div>' +
+        '<b class="num" style="color:var(--danger-strong)">' + money(c.debt) + '</b></div>';
+    }).join('') : '<div class="muted sm" style="padding:10px 0">Qarzdor yo\'q</div>') + '</div>' +
+    '<button class="btn soft big" id="btnDebtors" style="margin-top:12px">' + icon('users', 's') + 'Barcha qarzdorlarni ko\'rish</button></section>' +
+    '</div>' +
+
+    // 1 haftadan beri xarid qilmaganlar
+    '<section class="panel c-idle">' + panelHead('Uzoq vaqtdan beri xarid qilmaganlar', '1 haftadan ko\'p vaqt xarid qilmagan xaridorlar · ' + d.idle.total + ' ta', 'users', arrowBtn('customers', 'Xaridorlar')) +
+    (d.idle.list.length ? '<div class="idle-grid">' + d.idle.list.map(c =>
+      '<div class="li-row"><div class="t-name">' + avatar(c.name, 36) + '<div><b>' + esc(c.name) + '</b><div class="sub">' + (c.phone ? esc(c.phone) : 'telefon yo\'q') + ' · oxirgi xarid: ' + esc(c.last) + '</div></div></div>' +
+      '<div style="text-align:right"><span class="badge ' + (c.days >= 30 ? 'b-no' : 'b-warn') + ' nodot">' + c.days + ' kun</span>' +
+      (c.debt > 0 ? '<div class="sub" style="color:var(--danger-strong)">qarz: ' + money(c.debt) + '</div>' : '') + '</div></div>').join('') + '</div>' +
+      (d.idle.total > d.idle.list.length ? '<div class="muted sm" style="margin-top:8px">Yana ' + (d.idle.total - d.idle.list.length) + ' ta xaridor — «Xaridorlar» bo\'limida.</div>' : '')
+      : '<div class="empty">' + icon('users') + 'Hamma xaridor so\'nggi 1 hafta ichida xarid qilgan</div>') + '</section>' +
+
+    // Xodimlar davomati
+    '<section class="panel c-att" id="attBox"></section>' +
 
     // Top mahsulotlar
     '<section class="panel c-top">' + panelHead('Top mahsulotlar', 'Bu oy eng ko\'p sotilganlar', 'trophy', arrowBtn('products', 'Mahsulotlar')) +
@@ -1281,8 +1437,36 @@ async function renderDash(el) {
 
   el.onclick = e => {
     const g = e.target.closest('[data-go]'); if (g) return goTab(g.dataset.go);
-    const v = e.target.closest('[data-view]'); if (v) return receiptModal(+v.dataset.view);
+    const v = e.target.closest('[data-view]'); if (v) return saleDetail(+v.dataset.view);
   };
+  // Xodimlar davomati: kelgan kunlar yashil, kelmagan kunlar qizil
+  const drawAtt = () => {
+    const box = $('attBox'); if (!box) return;
+    if (!att) { box.innerHTML = panelHead('Xodimlar davomati', 'Ma\'lumot olinmadi', 'clock'); return; }
+    const mi = +att.month.slice(5) - 1;
+    const cell = (e, dd) => {
+      const ds = att.month + '-' + String(dd).padStart(2, '0');
+      if (e.present.includes(dd)) return '<td class="att-c ok" title="' + ds + ' — keldi">✓</td>';
+      if (ds < att.today && (!e.hired || ds >= e.hired)) return '<td class="att-c no" title="' + ds + ' — kelmadi"></td>';
+      return '<td class="att-c idle' + (ds === att.today ? ' now' : '') + '" title="' + ds + '"></td>';
+    };
+    const absentOf = e => { let n = 0; for (let dd = 1; dd <= att.days; dd++) { const ds = att.month + '-' + String(dd).padStart(2, '0'); if (!e.present.includes(dd) && ds < att.today && (!e.hired || ds >= e.hired)) n++; } return n; };
+    box.innerHTML = panelHead('Xodimlar davomati', MONTHS_UZ[mi] + ' ' + att.month.slice(0, 4) + ' · kelgan kunlar yashil, kelmagan kunlar qizil', 'clock',
+      '<div class="acts"><button class="icon-btn sm flat" id="attPrev" aria-label="Oldingi oy">' + icon('arrowL', 's') + '</button><button class="icon-btn sm flat" id="attNext" aria-label="Keyingi oy" style="transform:scaleX(-1)">' + icon('arrowL', 's') + '</button></div>') +
+      (att.employees.length ? '<div class="att-wrap"><table class="att-tbl"><thead><tr><th class="att-n">Xodim</th>' +
+        Array.from({ length: att.days }, (_, i) => '<th class="att-c' + (att.month + '-' + String(i + 1).padStart(2, '0') === att.today ? ' now' : '') + '">' + (i + 1) + '</th>').join('') +
+        '<th class="att-s">Keldi</th><th class="att-s">Kelmadi</th></tr></thead><tbody>' +
+        att.employees.map(e => '<tr data-att="' + e.id + '"><td class="att-n"><div class="t-name">' + avatar(e.name, 28) + '<b>' + esc(e.name) + '</b></div></td>' +
+          Array.from({ length: att.days }, (_, i) => cell(e, i + 1)).join('') +
+          '<td class="att-s"><b style="color:var(--success-strong)">' + e.present.length + '</b></td><td class="att-s"><b style="color:var(--danger-strong)">' + absentOf(e) + '</b></td></tr>').join('') +
+        '</tbody></table></div><div class="muted sm" style="margin-top:8px">Xodim qatorini bossangiz, batafsil ma\'lumot ochiladi.</div>'
+        : '<div class="empty">' + icon('users') + 'Faol xodim yo\'q</div>');
+    const go = delta => { const [y, m] = att.month.split('-').map(Number); const dt = new Date(y, m - 1 + delta, 1); const mm = dt.getFullYear() + '-' + String(dt.getMonth() + 1).padStart(2, '0');
+      api('/attendance/matrix?month=' + mm).then(r => { att = r; drawAtt(); }).catch(err => toast(err.message)); };
+    $('attPrev').onclick = () => go(-1); $('attNext').onclick = () => go(1);
+    box.querySelectorAll('[data-att]').forEach(tr => { tr.onclick = () => { const e = att.employees.find(x => x.id === +tr.dataset.att); fAttDetail(e.id, att.month, e.name, absentOf(e)); }; });
+  };
+  drawAtt();
   $('chKind').onclick = e => {
     const b = e.target.closest('[data-k]');
     if (!b || b.dataset.k === chartKind) return;
@@ -1296,7 +1480,8 @@ async function renderDash(el) {
 }
 
 /* ===== POS — admin sotuv paneli ===== */
-const POS = { cart: {}, price: {}, cust: null, pay: 'naqd', seller: '', sort: 'new', q: '', newCust: false };
+const dueDefault = () => { const d = new Date(Date.now() + 7 * 864e5); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
+const POS = { due: '', cart: {}, price: {}, cust: null, pay: 'naqd', seller: '', sort: 'new', q: '', newCust: false };
 let posSellers = [];
 
 function posItems() {
@@ -1401,6 +1586,7 @@ function posRenderGrid() {
     '<div class="pname"><span>' + hl(p.name, POS.q) + '</span></div>' +
     '<div class="pprice num">' + fmt(p.price_uzs) + ' so\'m</div>' +
     '<div class="porig">' + (p.currency === 'USD' ? '$' + fmtUsd(p.price) : '&nbsp;') + '</div>' +
+    (p.stock == null ? '' : '<div class="pstock' + (p.stock <= 0 ? ' out' : p.stock <= 5 ? ' low' : '') + '">Qoldiq: ' + fmtQ(p.stock) + '</div>') +
     '</div>').join('') : '<div class="empty" style="grid-column:1/-1">' + icon('search') + 'Mahsulot topilmadi</div>';
 }
 
@@ -1417,7 +1603,7 @@ function posRenderCust() {
   if (POS.cust) {
     const c = POS.cust;
     box.innerHTML = '<div class="cust-sel">' + avatar(c.name, 38) + '<div class="cs-main"><b>' + esc(c.name) + '</b>' +
-      '<div class="muted sm">' + (c.phone ? esc(c.phone) : 'telefon yo\'q') + (Number(c.debt) > 0 ? ' · <span style="color:var(--danger)">qarz ' + money(c.debt) + '</span>' : '') + '</div></div>' +
+      '<div class="muted sm">' + (c.phone ? esc(c.phone) : 'telefon yo\'q') + (Number(c.debt) > 0 ? ' · <span style="color:var(--danger-strong)">qarz ' + money(c.debt) + '</span>' : '') + '</div></div>' +
       '<button class="icon-btn sm" id="custClear" title="Boshqa xaridor (F2)" aria-label="Boshqa xaridor">' + icon('x', 's') + '</button></div>';
     $('custClear').onclick = () => { POS.cust = null; posRenderCust(); posRenderFoot(); const s = $('custQ'); if (s) s.focus(); };
     return;
@@ -1512,18 +1698,13 @@ function posRenderOrder() {
     const changed = pr !== it.p.price_uzs;
     return '<div class="o-item" data-id="' + it.p.id + '">' +
       productThumb(it.p, 'o-thumb') +
-      '<div class="o-main">' +
-      '<div class="o-top"><div class="o-name">' + esc(it.p.name) + '</div>' +
-      '<button class="o-del" data-rm="' + it.p.id + '" title="Olib tashlash" aria-label="Olib tashlash">' + icon('trash', 's') + '</button></div>' +
-      '<div class="o-ctl">' +
-      '<div class="o-price' + (changed ? ' changed' : '') + '"><input class="price-inp" data-pid="' + it.p.id + '" type="number" min="0" step="1" inputmode="numeric" value="' + pr + '" aria-label="Narx" title="Narxni o\'zgartirish">' +
-      (changed ? '<button class="unit reset" data-reset="' + it.p.id + '" title="Asl narx: ' + fmt(it.p.price_uzs) + '">' + fmt(it.p.price_uzs) + '</button>' : '<span class="unit">so\'m</span>') + '</div>' +
-      '<div class="o-qrow">' +
+      '<div class="o-main"><div class="o-name" title="' + esc(it.p.name) + '">' + esc(it.p.name) + '</div>' +
+      '<div class="muted sm num">' + fmt(pr) + ' so\'m</div></div>' +
       '<div class="qstep"><button class="qbtn" data-act="minus" aria-label="Kamaytirish">' + icon('minus') + '</button>' +
       '<input class="qv-inp" data-pid="' + it.p.id + '" type="number" min="1" step="1" inputmode="numeric" value="' + it.qty + '" aria-label="Soni">' +
       '<button class="qbtn" data-act="plus" aria-label="Ko\'paytirish">' + icon('plus') + '</button></div>' +
       '<span class="o-sum num" data-sum="' + it.p.id + '">' + fmt(pr * it.qty) + '</span>' +
-      '</div></div></div></div>';
+      '<button class="o-del" data-rm="' + it.p.id + '" title="Olib tashlash" aria-label="Olib tashlash">' + icon('trash', 's') + '</button></div>';
   }).join('') : '<div class="o-empty"><span class="ttl-ic">' + icon('cart') + '</span><b>Savat bo\'sh</b><span class="sm">Chapdagi mahsulotni bosing yoki nomini yozib Enter bosing</span></div>';
   box.scrollTop = st;
   posRenderFoot();
@@ -1540,14 +1721,16 @@ function posRenderFoot() {
   const old = POS.cust ? Number(POS.cust.debt || 0) : 0;
   f.innerHTML =
     '<div class="sum-line"><span>Mahsulotlar (' + count + ')</span><b class="num">' + money(base) + '</b></div>' +
-    (diff ? '<div class="sum-line"><span>Narx o\'zgarishi</span><b class="num" style="color:' + (diff < 0 ? 'var(--danger)' : 'var(--acc)') + '">' + (diff > 0 ? '+' : '−') + money(Math.abs(diff)) + '</b></div>' : '') +
-    (old > 0 ? '<div class="sum-line"><span>Eski nasiya</span><b class="num" style="color:var(--danger)">' + money(old) + usdTail(old) + '</b></div>' : '') +
+    (diff ? '<div class="sum-line"><span>Narx o\'zgarishi</span><b class="num" style="color:' + (diff < 0 ? 'var(--danger-strong)' : 'var(--success-strong)') + '">' + (diff > 0 ? '+' : '−') + money(Math.abs(diff)) + '</b></div>' : '') +
+    (old > 0 ? '<div class="sum-line"><span>Eski nasiya</span><b class="num" style="color:var(--danger-strong)">' + money(old) + usdTail(old) + '</b></div>' : '') +
     '<div class="sum-total"><span>Jami</span><b class="num">' + money(total) + usdTail(total) + '</b></div>' +
-    (POS.pay === 'nasiya' && old > 0 ? '<div class="sum-line" style="margin-top:-8px;margin-bottom:10px"><span>Umumiy nasiya</span><b class="num" style="color:var(--danger)">' + money(total + old) + usdTail(total + old) + '</b></div>' : '') +
-    '<button class="btn big" id="posSellBtn"' + (items.length ? '' : ' disabled') + '>' + icon('printer', 's') + 'Sotish va chek chiqarish</button>';
+    (POS.pay === 'nasiya' && old > 0 ? '<div class="sum-line" style="margin-top:-8px;margin-bottom:10px"><span>Umumiy nasiya</span><b class="num" style="color:var(--danger-strong)">' + money(total + old) + usdTail(total + old) + '</b></div>' : '') +
+    (POS.pay === 'nasiya' ? '<label class="lbl" for="posDue">Qaytarish sanasi</label><input class="inp" type="date" id="posDue" min="' + todayStr() + '" value="' + (POS.due || (POS.due = dueDefault())) + '" style="margin-bottom:12px">' : '') +
+    '<button class="btn big" id="posSellBtn"' + (items.length ? '' : ' disabled') + '>' + icon('check', 's') + 'Sotish</button>';
   const ct = $('posClearTop');
   if (ct) ct.hidden = !items.length;
   $('posSellBtn').onclick = posSell;
+  if ($('posDue')) $('posDue').onchange = e => { POS.due = e.target.value; };
 }
 
 async function posClearCart() {
@@ -1624,11 +1807,12 @@ async function posSell() {
         }),
         customer_id: POS.cust.id,
         payment_method: POS.pay,
+        due_date: POS.pay === 'nasiya' ? (POS.due || dueDefault()) : undefined,
         seller_id: POS.seller || null,
         script: SCRIPT
       }
     });
-    POS.cart = {}; POS.price = {}; POS.cust = null; POS.pay = 'naqd'; POS.q = '';
+    POS.cart = {}; POS.price = {}; POS.cust = null; POS.pay = 'naqd'; POS.due = ''; POS.q = '';
     openSuccess(d.receipt, () => { const q = $('posQ'); if (q) q.focus(); });
     renderTab('pos');
   } catch (e) {
@@ -1644,7 +1828,9 @@ async function renderSalesTab(el) {
   const today = todayStr();
   const sellers = (await api('/sellers')).sellers;
   el.innerHTML =
-    pageHead('Savdolar', 'Cheklar ro\'yxati, qayta chop etish va bekor qilish', '<button class="btn" data-go="pos">' + icon('plus', 's') + 'Yangi sotuv</button>') +
+    pageHead('Savdolar', 'Savdolar ro\'yxati, qaytarish va bekor qilish', '<button class="btn" data-go="pos">' + icon('plus', 's') + 'Yangi sotuv</button>') +
+    '<div id="salesSum" class="mini-stats"></div>' +
+    '<div class="seg" id="salesRange" style="margin:16px 0 12px"><button data-r="day" class="on">Kunlik</button><button data-r="week">Haftalik</button><button data-r="month">Oylik</button></div>' +
     '<div class="panel"><div class="filters">' +
     '<label>Dan<input type="date" class="inp" id="fFrom" value="' + today + '"></label>' +
     '<label>Gacha<input type="date" class="inp" id="fTo" value="' + today + '"></label>' +
@@ -1652,8 +1838,7 @@ async function renderSalesTab(el) {
     sellers.map(s => '<option value="' + s.id + '">' + esc(s.name) + '</option>').join('') + '</select></label>' +
     '<label style="flex:1;min-width:200px">Xaridor yoki chek №<div class="search-box">' + icon('search') + '<input class="search" id="fQ" placeholder="Izlash..." autocomplete="off"></div></label>' +
     '</div></div>' +
-    '<div id="salesSum" class="mini-stats" style="margin-top:16px"></div>' +
-    '<div id="salesTable"></div>';
+    '<div id="salesTable" style="margin-top:16px"></div>';
 
   let rows = [];
   const draw = () => {
@@ -1668,12 +1853,12 @@ async function renderSalesTab(el) {
     $('salesTable').innerHTML = list.length
       ? '<div class="table-wrap"><table class="table"><thead><tr><th>Chek</th><th>Vaqt</th><th>Xaridor</th><th>Sotuvchi</th><th>Mahsulot</th><th>To\'lov</th><th class="r">Summa</th><th>Holat</th><th></th></tr></thead><tbody>' +
         list.map(s =>
-          '<tr class="' + (s.is_cancelled ? 'row-off' : '') + '">' +
+          '<tr class="sale-row ' + (s.is_cancelled ? 'row-off' : '') + '" data-row="' + s.id + '" style="cursor:pointer">' +
           '<td><b>' + chekNo(s.id) + '</b></td><td class="num">' + s.created_at + '</td>' +
           '<td><div class="t-name">' + avatar(s.customer_name, 30) + '<b>' + hl(s.customer_name, q) + '</b></div></td>' +
           '<td>' + esc(s.seller_name) + '</td><td>' + s.items_count + ' ta</td>' +
-          '<td>' + payLabel(s.payment_method) + '</td><td class="r num"><b>' + fmt(s.total_uzs) + '</b></td>' +
-          '<td>' + (s.is_cancelled ? '<span class="badge b-no">Bekor</span>' : '<span class="badge b-ok">Sotilgan</span>') + '</td>' +
+          '<td>' + payLabel(s.payment_method) + (s.due_date && !s.is_cancelled ? '<div class="sub ' + (s.due_date < todayStr() ? 'text-bad' : 'muted') + '" style="' + (s.due_date < todayStr() ? 'color:var(--danger-strong)' : '') + '">' + esc(s.due_date) + ' gacha</div>' : '') + '</td><td class="r num"><b>' + fmt(s.total_uzs) + '</b></td>' +
+          '<td>' + (s.is_cancelled ? '<span class="badge b-no">Bekor</span>' : s.returned > 0 ? '<span class="badge b-warn">Qisman qaytgan</span>' : '<span class="badge b-ok">Sotilgan</span>') + '</td>' +
           '<td>' + saleActs(s) + '</td></tr>'
         ).join('') + '</tbody></table></div>'
       : '<div class="panel empty">' + icon('receipt') + 'Bu davrda savdo yo\'q</div>';
@@ -1688,22 +1873,34 @@ async function renderSalesTab(el) {
     rows = (await api('/sales?' + params.toString())).sales;
     draw();
   };
-  ['fFrom', 'fTo', 'fSeller'].forEach(id => { $(id).onchange = load; });
+  const ymd = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  const setRange = r => {
+    const now = new Date(), from = new Date(now);
+    if (r === 'week') from.setDate(now.getDate() - ((now.getDay() + 6) % 7)); // shu haftaning dushanbasi
+    else if (r === 'month') from.setDate(1);
+    $('fFrom').value = ymd(from); $('fTo').value = ymd(now);
+    document.querySelectorAll('#salesRange [data-r]').forEach(b => b.classList.toggle('on', b.dataset.r === r));
+    load();
+  };
+  $('salesRange').onclick = e => { const b = e.target.closest('[data-r]'); if (b) setRange(b.dataset.r); };
+  ['fFrom', 'fTo'].forEach(id => { $(id).onchange = () => { document.querySelectorAll('#salesRange [data-r]').forEach(b => b.classList.remove('on')); load(); }; });
+  $('fSeller').onchange = load;
   $('fQ').oninput = draw;
   el.onclick = e => {
     const g = e.target.closest('[data-go]'); if (g) return goTab(g.dataset.go);
-    const v = e.target.closest('[data-view]'); if (v) return receiptModal(+v.dataset.view);
-    const rp = e.target.closest('[data-rep]'); if (rp) return reprint(+rp.dataset.rep);
     const cn = e.target.closest('[data-can]'); if (cn) return confirmCancel(+cn.dataset.can, load);
+    const v = e.target.closest('[data-view],[data-row]'); if (v) return saleDetail(+(v.dataset.view || v.dataset.row));
   };
   load();
 }
 
 /* ===== Mahsulotlar ===== */
+const fmtQ = n => String(Math.round(Number(n) * 100) / 100).replace('.', ',');
 async function renderProductsTab(el) {
   const d = await api('/products');
   CACHE = d;
   setRate(d.usd_rate);
+  let rec = {}; try { (await api('/make')).products.forEach(x => { rec[x.id] = x; }); } catch (e) { /* retsept bo'lmasa ham ro'yxat chiqadi */ }
   el.innerHTML =
     pageHead('Mahsulotlar', d.products.length + ' ta mahsulot · USD kursi ' + fmt(d.usd_rate),
       '<button class="btn ghost" id="btnImport">' + icon('upload', 's') + 'Excel import</button>' +
@@ -1713,7 +1910,7 @@ async function renderProductsTab(el) {
     '<button class="btn ghost" id="btnExpP">' + icon('file', 's') + 'PDF</button>' +
     '<button class="btn danger-ghost" id="btnDelAll">' + icon('trash', 's') + 'Hammasini o\'chirish</button></div>' +
     '<div class="table-wrap"><table class="table"><thead>' +
-    '<tr><th>Mahsulot</th><th class="r">Narxi</th><th>Valyuta</th><th class="r">So\'mda</th><th>Qo\'shgan</th><th></th></tr></thead>' +
+    '<tr><th>Mahsulot</th><th class="r">Narxi</th><th>Valyuta</th><th class="r">So\'mda</th><th class="r">Tannarx</th><th class="r">Foyda (1 dona)</th><th class="r">Qoldiq</th><th>Qo\'shgan</th><th></th></tr></thead>' +
     '<tbody id="pBody"></tbody></table></div>';
 
   const renderRows = () => {
@@ -1725,16 +1922,19 @@ async function renderProductsTab(el) {
       '<td class="r num">' + (p.currency === 'USD' ? '$' + fmtUsd(p.price) : fmt(p.price)) + '</td>' +
       '<td><span class="badge b-neu nodot">' + p.currency + '</span></td>' +
       '<td class="r num"><b>' + fmt(p.price_uzs) + '</b></td>' +
+      '<td class="r num">' + (rec[p.id] && rec[p.id].has_recipe ? fmt(rec[p.id].cost) : '<span class="muted">—</span>') + '</td>' +
+      '<td class="r num">' + (rec[p.id] && rec[p.id].has_recipe ? '<b style="color:var(--' + (rec[p.id].profit >= 0 ? 'success' : 'danger') + '-strong)">' + fmt(rec[p.id].profit) + '</b>' : '<span class="muted">—</span>') + '</td>' +
+      '<td class="r num">' + (p.stock == null ? '<span class="muted">—</span>' : '<span class="badge ' + (p.stock <= 0 ? 'b-no' : p.stock <= 5 ? 'b-warn' : 'b-ok') + ' nodot">' + fmtQ(p.stock) + '</span>') + '</td>' +
       '<td class="muted">' + esc(p.created_by || 'Admin') + '</td>' +
       '<td><div class="acts">' +
       '<button class="icon-btn sm flat" data-edit="' + p.id + '" title="Tahrirlash" aria-label="Tahrirlash">' + icon('edit', 's') + '</button>' +
       '<button class="icon-btn sm flat danger" data-del="' + p.id + '" title="O\'chirish" aria-label="O\'chirish">' + icon('trash', 's') + '</button>' +
       '</div></td></tr>'
-    ).join('') || '<tr><td colspan="6"><div class="empty">' + icon('box') + 'Mahsulot topilmadi</div></td></tr>';
+    ).join('') || '<tr><td colspan="9"><div class="empty">' + icon('box') + 'Mahsulot topilmadi</div></td></tr>';
   };
   renderRows();
   $('pSearch').oninput = renderRows;
-  $('btnAddProd').onclick = () => openAddProduct(null);
+  $('btnAddProd').onclick = () => fProductOpen(null);
   $('btnImport').onclick = () => openImportModal();
   $('btnExpX').onclick = () => downloadFile('/products/export.xlsx', 'mahsulotlar.xlsx');
   $('btnExpP').onclick = () => downloadFile('/products/export.pdf', 'mahsulotlar.pdf');
@@ -1752,7 +1952,7 @@ async function renderProductsTab(el) {
   };
   $('pBody').onclick = async e => {
     const ed = e.target.closest('[data-edit]');
-    if (ed) return openAddProduct(d.products.find(p => p.id === +ed.dataset.edit));
+    if (ed) return fProductOpen(+ed.dataset.edit);
     const dl = e.target.closest('[data-del]');
     if (dl) {
       const p = d.products.find(x => x.id === +dl.dataset.del);
@@ -1801,19 +2001,14 @@ async function renderSellersTab(el) {
         '<button class="icon-btn sm flat danger" data-revoke="' + i.id + '" title="Bekor qilish" aria-label="Bekor qilish">' + icon('trash', 's') + '</button></div></div>'
       ).join('') + '</div>' : '') +
     (d.sellers.length ? '<div class="table-wrap"><table class="table"><thead>' +
-    '<tr><th>Xodim</th><th>PIN</th><th class="r">Oylik maosh</th><th class="r">Balans</th><th>Holat</th><th></th></tr></thead><tbody>' +
+    '<tr><th>Xodim</th><th>PIN</th><th class="r">Oylik maosh</th><th class="r">Balans</th><th>Holat</th></tr></thead><tbody>' +
     d.sellers.map(s =>
-      '<tr class="' + (s.is_active ? '' : 'row-off') + '">' +
+      '<tr class="' + (s.is_active ? '' : 'row-off') + '" data-led="' + s.id + '" style="cursor:pointer">' +
       '<td><div class="t-name">' + avatar(s.name, 36) + '<div><b>' + esc(s.name) + '</b><div class="sub">' + esc(s.phone || 'telefon yo\'q') + '</div></div></div></td>' +
       '<td><b class="num" style="letter-spacing:3px;color:var(--acc)">' + esc(s.pin_view || '—') + '</b></td>' +
       '<td class="r num">' + (s.salary_amount > 0 ? salaryText(s.salary_amount, s.salary_currency) : '<span class="muted">belgilanmagan</span>') + '</td>' +
       '<td class="r num">' + balCell(s.balance_uzs) + '</td>' +
-      '<td>' + (s.is_active ? '<span class="badge b-ok">Faol</span>' : '<span class="badge b-no">Bloklangan</span>') + '</td>' +
-      '<td><div class="acts">' +
-      '<button class="btn soft" style="min-height:34px;padding:6px 12px" data-adv="' + s.id + '" data-name="' + esc(s.name) + '">' + icon('cash', 's') + 'Avans</button>' +
-      '<button class="btn soft" style="min-height:34px;padding:6px 12px" data-sal="' + s.id + '" data-name="' + esc(s.name) + '">' + icon('plus', 's') + 'Oylik</button>' +
-      '<button class="icon-btn sm flat" data-led="' + s.id + '" title="Tarix va sozlash" aria-label="Tarix">' + icon('history', 's') + '</button>' +
-      '</div></td></tr>'
+      '<td>' + (s.is_active ? '<span class="badge b-ok">Faol</span>' : '<span class="badge b-no">Bloklangan</span>') + '</td></tr>'
     ).join('') + '</tbody></table></div>'
     : '<div class="panel empty">' + icon('users') + 'Xodim yo\'q — "Taklif havolasi" orqali qo\'shing</div>');
 
@@ -1834,6 +2029,16 @@ async function renderSellersTab(el) {
     if (adv) return openSalaryEntry(+adv.dataset.adv, 'avans', adv.dataset.name, () => renderTab('sellers'));
     const sal = e.target.closest('[data-sal]');
     if (sal) return openSalaryEntry(+sal.dataset.sal, 'oylik', sal.dataset.name, () => renderTab('sellers'));
+    const bl = e.target.closest('[data-botlink]');
+    if (bl) {
+      try {
+        const r = await api('/sellers/' + bl.dataset.botlink + '/bot-link');
+        if (!r.link) return toast('Bot ulanmagan: .env ga BOT_TOKEN yozing');
+        copyText(r.link);
+        if (r.linked) toast('Bu xodim botga allaqachon ulangan (havola nusxalandi)', 'info');
+      } catch (err) { toast(err.message); }
+      return;
+    }
     const led = e.target.closest('[data-led]');
     if (led) return openEmployeeLedger(+led.dataset.led, () => renderTab('sellers'));
   };
@@ -1943,13 +2148,14 @@ async function openEmployeeLedger(id, onChange) {
   const refresh = () => { openEmployeeLedger(id, onChange); if (onChange) onChange(); };
   openModal(
     '<div style="display:flex;gap:12px;align-items:center;margin-bottom:6px">' + avatar(s.name, 48) +
-    '<div><h3 style="margin:0">' + esc(s.name) + '</h3><div class="muted sm">' + esc(s.phone || 'telefon yo\'q') + (s.hired_at ? ' · ' + s.hired_at + ' dan' : '') + '</div></div></div>' +
+    '<div style="flex:1;min-width:0"><h3 style="margin:0">' + esc(s.name) + (s.is_active ? '' : ' <span class="badge b-no">Bloklangan</span>') + '</h3><div class="muted sm">' + esc(s.phone || 'telefon yo\'q') + (s.hired_at ? ' · ' + s.hired_at + ' dan' : '') + ' · PIN: <b class="num" style="letter-spacing:2px">' + esc(s.pin_view || '—') + '</b></div></div>' +
+    '<button class="btn soft" id="elName">' + icon('edit', 's') + 'Ism</button></div>' +
     '<div class="emp-hero ' + (bal >= 0 ? 'ok' : 'debt') + '" style="margin:10px 0">' +
     '<div class="eh-top">' + icon(bal >= 0 ? 'wallet' : 'book') + '<span>' + (bal >= 0 ? 'Xodimga chiqadigan' : 'Xodim qarzdor') + '</span></div>' +
     '<div class="eh-val num">' + fmt(Math.abs(bal)) + ' so\'m</div>' + (USD_RATE > 0 ? '<div class="eh-sub">≈ $' + fmtUsd(usdOf(Math.abs(bal))) + '</div>' : '') + '</div>' +
     '<div class="stat-cards"><div class="scard"><div class="sc-l">Oylik maosh</div><div class="sc-v" style="font-size:16px">' + (s.salary_amount > 0 ? salaryText(s.salary_amount, s.salary_currency) : '—') + '</div></div>' +
-    '<div class="scard"><div class="sc-l">Hisoblangan</div><div class="sc-v num" style="color:var(--acc);font-size:16px">' + fmt(d.total_oylik) + '</div></div>' +
-    '<div class="scard"><div class="sc-l">Avans</div><div class="sc-v num" style="color:var(--danger);font-size:16px">' + fmt(d.total_avans) + '</div></div></div>' +
+    '<div class="scard"><div class="sc-l">Hisoblangan</div><div class="sc-v num" style="color:var(--success-strong);font-size:16px">' + fmt(d.total_oylik) + '</div></div>' +
+    '<div class="scard"><div class="sc-l">Avans</div><div class="sc-v num" style="color:var(--danger-strong);font-size:16px">' + fmt(d.total_avans) + '</div></div></div>' +
     '<div class="filters">' +
     '<button class="btn" id="elAdv">' + icon('cash', 's') + 'Avans berish</button>' +
     '<button class="btn ghost" id="elSal">' + icon('plus', 's') + 'Oylik qo\'shish</button>' +
@@ -1958,14 +2164,15 @@ async function openEmployeeLedger(id, onChange) {
     '<div class="filters" style="margin-top:8px">' +
     '<button class="btn soft" id="elPin">' + icon('key', 's') + 'PIN almashtirish</button>' +
     '<button class="btn soft" id="elPhone">' + icon('phone', 's') + 'Telefon</button>' +
-    '<button class="btn ' + (s.phone ? 'danger-ghost' : 'soft') + '" id="elToggle" data-active="1">' + icon('pause', 's') + 'Bloklash</button>' +
+    '<button class="btn ' + (s.is_active ? 'danger-ghost' : 'soft') + '" id="elToggle">' + icon('pause', 's') + (s.is_active ? 'Bloklash' : 'Blokdan chiqarish') + '</button>' +
+    '<button class="btn soft" id="elBot">' + icon('send', 's') + 'Bot havolasi</button>' +
     '</div>' +
     '<h4 class="sec-t">Maosh harakatlari</h4>' +
     '<div class="panel" style="max-height:260px;overflow-y:auto;background:var(--soft2);padding:4px 14px">' +
     (d.txs.length ? d.txs.map(t =>
       '<div class="li-row"><div class="t-name"><span class="tx-ic ' + (t.type === 'avans' ? 'out' : 'in') + '">' + icon(t.type === 'avans' ? 'cash' : 'plus') + '</span>' +
       '<div><b>' + (t.type === 'avans' ? 'Avans' : 'Oylik') + '</b><div class="sub">' + t.t + ' · ' + esc(t.by_name) + (t.note ? ' · ' + esc(t.note) : '') + '</div></div></div>' +
-      '<div style="display:flex;align-items:center;gap:8px"><b class="num" style="color:' + (t.type === 'avans' ? 'var(--danger)' : 'var(--acc)') + '">' + (t.type === 'avans' ? '−' : '+') + fmt(t.amount_uzs) + (t.currency === 'USD' ? ' ($' + fmtUsd(t.orig_amount) + ')' : '') + '</b>' +
+      '<div style="display:flex;align-items:center;gap:8px"><b class="num" style="color:' + (t.type === 'avans' ? 'var(--danger-strong)' : 'var(--success-strong)') + '">' + (t.type === 'avans' ? '−' : '+') + fmt(t.amount_uzs) + (t.currency === 'USD' ? ' ($' + fmtUsd(t.orig_amount) + ')' : '') + '</b>' +
       '<button class="icon-btn sm flat danger" data-del="' + t.id + '" title="O\'chirish" aria-label="O\'chirish">' + icon('trash', 's') + '</button></div></div>'
     ).join('') : '<div class="muted" style="padding:10px 0">Hali yozuv yo\'q</div>') + '</div>' +
     '<div style="height:12px"></div><button class="btn ghost big" id="elClose">Yopish</button>', true
@@ -1987,8 +2194,22 @@ async function openEmployeeLedger(id, onChange) {
     catch (e) { toast(e.message); }
   };
   $('elToggle').onclick = async () => {
-    try { await api('/sellers/' + id, { method: 'PATCH', body: { is_active: false } }); toast('Bloklandi', true); refresh(); }
+    try { await api('/sellers/' + id, { method: 'PATCH', body: { is_active: !s.is_active } }); toast(s.is_active ? 'Bloklandi' : 'Blokdan chiqarildi', true); refresh(); }
     catch (e) { toast(e.message); }
+  };
+  $('elName').onclick = async () => {
+    const name = await askModal('Ism va familiya', { input: true, value: s.name, placeholder: s.name, okText: 'Saqlash' });
+    if (!name || !String(name).trim()) return;
+    try { await api('/sellers/' + id, { method: 'PATCH', body: { name: String(name).trim() } }); toast('Saqlandi', true); refresh(); }
+    catch (e) { toast(e.message); }
+  };
+  $('elBot').onclick = async () => {
+    try {
+      const r = await api('/sellers/' + id + '/bot-link');
+      if (!r.link) return toast('Bot ulanmagan: .env ga BOT_TOKEN yozing');
+      copyText(r.link);
+      if (r.linked) toast('Bu xodim botga allaqachon ulangan (havola nusxalandi)', 'info');
+    } catch (err) { toast(err.message); }
   };
   document.querySelector('#modalRoot [style*="max-height"]').onclick = async e => {
     const dl = e.target.closest('[data-del]');
@@ -2076,8 +2297,9 @@ async function renderCustomersTab(el) {
     const periodTxt = DPRESETS.find(x => x[0] === CUST_FILTER.period)[1];
     $('cStats').innerHTML =
       '<div class="mini-stat"><span class="ttl-ic">' + icon('users') + '</span><div><div class="sm muted">Jami xaridorlar</div><div class="v num">' + d.total + '</div></div></div>' +
+      '<div class="mini-stat"><span class="ttl-ic">' + icon('send') + '</span><div><div class="sm muted">Botdan kelganlar</div><div class="v num">' + (d.from_bot || 0) + '</div></div></div>' +
       '<div class="mini-stat"><span class="ttl-ic">' + icon('book') + '</span><div><div class="sm muted">Qarzdorlar</div><div class="v num">' + d.debtors + '</div></div></div>' +
-      '<div class="mini-stat"><span class="ttl-ic">' + icon('wallet') + '</span><div><div class="sm muted">Umumiy qarz</div><div class="v num" style="color:' + (d.debt_sum > 0 ? 'var(--danger)' : 'inherit') + '">' + money(d.debt_sum) + '</div>' + (USD_RATE > 0 && d.debt_sum > 0 ? '<div class="sm muted">$' + fmtUsd(usdOf(d.debt_sum)) + '</div>' : '') + '</div></div>';
+      '<div class="mini-stat"><span class="ttl-ic">' + icon('wallet') + '</span><div><div class="sm muted">Umumiy qarz</div><div class="v num" style="color:' + (d.debt_sum > 0 ? 'var(--danger-strong)' : 'inherit') + '">' + money(d.debt_sum) + '</div>' + (USD_RATE > 0 && d.debt_sum > 0 ? '<div class="sm muted">$' + fmtUsd(usdOf(d.debt_sum)) + '</div>' : '') + '</div></div>';
     const resLine = filtered
       ? d.customers.length + ' ta natija' + (CUST_FILTER.period !== 'all' ? ' · ' + periodTxt : '') +
         (d.shown_debtors > 0 ? ' · ' + d.shown_debtors + ' qarzdor, jami qarz: ' + money(d.shown_debt) + usdTail(d.shown_debt) : '')
@@ -2088,7 +2310,7 @@ async function renderCustomersTab(el) {
         '<tr><th>Xaridor</th><th class="r">Qarz (nasiya)</th><th class="r">Savdolar</th><th class="r">Jami xarid</th><th>Oxirgi savdo</th><th>Holati</th><th></th></tr></thead><tbody>' +
         d.customers.map(c =>
           '<tr data-hist="' + c.id + '" style="cursor:pointer">' +
-          '<td><div class="t-name">' + avatar(c.name, 36) + '<div><b>' + hl(c.name, q) + '</b><div class="sub">' + (c.phone ? hl(c.phone, q) : 'telefon yo\'q') + (c.first_seller ? ' · ' + esc(c.first_seller) : '') + '</div></div></div></td>' +
+          '<td><div class="t-name">' + avatar(c.name, 36) + '<div><b>' + hl(c.name, q) + '</b>' + (c.from_bot ? ' <span class="badge b-neu nodot" title="Botdan ro\'yxatdan o\'tgan' + (c.tg_username ? ' (@' + esc(c.tg_username) + ')' : '') + '">' + icon('send', 's') + ' Bot</span>' : '') + (c.is_new && c.from_bot ? ' <span class="badge b-ok nodot">Yangi</span>' : '') + '<div class="sub">' + (c.phone ? hl(c.phone, q) : 'telefon yo\'q') + (c.first_seller ? ' · ' + esc(c.first_seller) : '') + '</div></div></div></td>' +
           '<td class="r num"><b' + (c.debt_uzs > 0 ? ' class="debt-red"' : '') + '>' + fmt(c.debt_uzs) + '</b>' +
           (USD_RATE > 0 && c.debt_uzs > 0 ? '<div class="sub muted">$' + fmtUsd(usdOf(c.debt_uzs)) + '</div>' : '') + '</td>' +
           '<td class="r num">' + c.visits + ' ta</td>' +
@@ -2160,7 +2382,7 @@ async function openCustomerHistory(id, onChange) {
     '<div><h3 style="margin:0">' + esc(c.name) + '</h3>' +
     '<div class="muted sm">' + esc(c.phone || 'telefon yo\'q') + (c.first_seller ? ' · birinchi sotuvchi: ' + esc(c.first_seller) : '') + (c.first_seen ? ' · ' + c.first_seen : '') + '</div></div></div>' +
     '<div class="stat-cards"><div class="scard"><div class="sc-l">Hozirgi qarzi</div>' +
-    '<div class="sc-v num"' + (c.debt_uzs > 0 ? ' style="color:var(--danger)"' : '') + '>' + money(c.debt_uzs) + '</div>' +
+    '<div class="sc-v num"' + (c.debt_uzs > 0 ? ' style="color:var(--danger-strong)"' : '') + '>' + money(c.debt_uzs) + '</div>' +
     (USD_RATE > 0 && c.debt_uzs > 0 ? '<div class="sc-s" style="color:var(--muted)">≈ $' + fmtUsd(usdOf(c.debt_uzs)) + ' · kurs ' + fmt(USD_RATE) + '</div>' : '') + '</div>' +
     '<div class="scard"><div class="sc-l">Savdolar</div><div class="sc-v num">' + d.sales.filter(s => !s.is_cancelled).length + ' ta</div></div></div>' +
     '<div class="filters">' +
@@ -2181,14 +2403,14 @@ async function openCustomerHistory(id, onChange) {
     (d.payments.length ? d.payments.map(p =>
       '<div class="li-row"><div><b>' + (DEBT_KIND_LABELS[p.kind] || p.kind) + '</b> · <span class="num">' + p.t + '</span>' +
       '<div class="muted sm">' + esc(p.by_name) + (p.note ? ' · ' + esc(p.note) : '') + ' · qoldi: ' + fmt(p.debt_after_uzs) + '</div></div>' +
-      '<b class="num" style="color:' + (p.amount_uzs < 0 ? 'var(--acc)' : 'var(--danger)') + '">' + (p.amount_uzs > 0 ? '+' : '') + fmt(p.amount_uzs) + '</b></div>'
+      '<b class="num" style="color:' + (p.amount_uzs < 0 ? 'var(--success-strong)' : 'var(--danger-strong)') + '">' + (p.amount_uzs > 0 ? '+' : '') + fmt(p.amount_uzs) + '</b></div>'
     ).join('') : '<div class="muted" style="padding:10px 0">Harakat yo\'q</div>') + '</div>' +
     '<div style="height:14px"></div>' +
     '<button class="btn ghost big" id="chClose">Yopish</button>', true
   );
   $('chClose').onclick = closeModal;
   const salesBox = $('chSales');
-  if (salesBox) salesBox.onclick = e => { const r = e.target.closest('[data-view]'); if (r) receiptModal(+r.dataset.view); };
+  if (salesBox) salesBox.onclick = e => { const r = e.target.closest('[data-view]'); if (r) saleDetail(+r.dataset.view); };
   $('chPay').onclick = async () => {
     if (c.debt_uzs <= 0) return toast('Bu xaridorning qarzi yo\'q');
     const r = await amountModal({
@@ -2244,7 +2466,7 @@ async function openDuplicates(onDone) {
       '<input type="radio" name="keep_' + gi + '" value="' + m.id + '"' + (i === 0 ? ' checked' : '') + '>' +
       '<div class="dm-main"><b>' + esc(m.name) + '</b>' +
       '<div class="muted sm">' + m.visits + ' ta savdo · xarid ' + fmt(m.spent) +
-      (m.debt_uzs > 0 ? ' · <span style="color:var(--danger)">qarz ' + fmt(m.debt_uzs) + '</span>' : '') +
+      (m.debt_uzs > 0 ? ' · <span style="color:var(--danger-strong)">qarz ' + fmt(m.debt_uzs) + '</span>' : '') +
       (m.first_seen ? ' · ' + esc(m.first_seen) : '') + '</div></div>' +
       (i === 0 ? '<span class="badge b-ok">tavsiya</span>' : '') +
       '</label>').join('') +
@@ -2296,26 +2518,29 @@ async function renderSettingsTab(el) {
   const s = await api('/settings');
   setRate(s.usd_rate);
   el.innerHTML =
-    pageHead('Sozlamalar', 'Do\'kon, chek, printer va xavfsizlik', '') +
-    '<div class="settings-grid">' +
-    '<section class="panel">' + panelHead('Do\'kon va chek', 'Chekda chiqadigan ma\'lumotlar', 'store') +
-    '<label class="lbl" for="stTitle">Chek sarlavhasi (katta harflar bilan chiqadi)</label>' +
-    '<input class="inp" id="stTitle" value="' + esc(s.receipt_title || 'SAVDO') + '" placeholder="SAVDO">' +
+    pageHead('Sozlamalar', 'Do\'kon, tashkilot va xavfsizlik', '') +
+    '<div class="seg" id="setSeg" style="margin-bottom:14px">' + [['org', 'Tashkilot'], ['admin', 'Admin'], ['backup', 'Zaxira nusxa']].map(s => '<button data-sec="' + s[0] + '" class="' + (SET_SEC === s[0] ? 'on' : '') + '">' + s[1] + '</button>').join('') + '</div>' +
+    '<div class="settings-grid" data-pane="org">' +
+    '<section class="panel">' + panelHead('Do\'kon', 'Asosiy ma\'lumotlar', 'store') +
     '<label class="lbl" for="stName">Do\'kon nomi</label>' +
     '<input class="inp" id="stName" value="' + esc(s.shop_name) + '">' +
     '<div class="two-col" style="gap:10px">' +
     '<div><label class="lbl" for="stPhone">Telefon 1</label><input class="inp" id="stPhone" value="' + esc(s.shop_phone) + '" placeholder="901234567"></div>' +
     '<div><label class="lbl" for="stPhone2">Telefon 2</label><input class="inp" id="stPhone2" value="' + esc(s.phone_2 || '') + '" placeholder="937654321"></div></div>' +
-    '<div class="hint">' + icon('info') + 'Bu ikki raqam chek yuqorisida chiqadi. Sotuvchi raqami Sotuvchilar bo\'limida yoziladi.</div>' +
+    '<div class="hint">' + icon('info') + 'Do\'konning aloqa raqamlari. Sotuvchi raqami Xodimlar bo\'limida yoziladi.</div>' +
     '<label class="lbl" for="stRate">USD kursi (1 dollar = ? so\'m)</label>' +
     '<input class="inp" id="stRate" type="number" min="1" step="0.01" inputmode="decimal" value="' + s.usd_rate + '">' +
     '<div class="hint">' + icon('info') + 'Kurs o\'zgarsa, dollardagi mahsulotlar narxi shu zahoti yangi kurs bilan hisoblanadi.</div>' +
-    '<label class="lbl" for="stPName">Windows printer nomi (USB XPrinter)</label>' +
-    '<input class="inp" id="stPName" value="' + esc(s.printer_name || '') + '" placeholder="Masalan: XPrinter_58 yoki POS-80">' +
-    '<div class="status-line" id="prStatus"><span class="status-dot"></span>Print-agent: tekshirilmoqda...</div>' +
-    '<div class="modal-btns"><button class="btn ghost" id="btnPT">' + icon('printer', 's') + 'Printer test</button><button class="btn" id="stSave">' + icon('check', 's') + 'Saqlash</button></div>' +
+    '<div class="modal-btns"><button class="btn" id="stSave">' + icon('check', 's') + 'Saqlash</button></div>' +
     '</section>' +
-    '<div class="stack">' +
+    '<div class="stack">' + brandPanelHtml('org') + '</div></div>' +
+    '<div class="settings-grid" data-pane="admin">' + brandPanelHtml('admin') +
+    '<section class="panel">' + panelHead('Admin paroli', 'Kamida 6 belgi', 'lock') +
+    '<label class="lbl" for="pwOld">Eski parol</label><input class="inp" id="pwOld" type="password" autocomplete="current-password">' +
+    '<label class="lbl" for="pwNew">Yangi parol</label><input class="inp" id="pwNew" type="password" autocomplete="new-password">' +
+    '<div style="height:14px"></div>' +
+    '<button class="btn big" id="pwSave">Parolni o\'zgartirish</button></section></div>' +
+    '<div class="settings-grid" data-pane="backup">' +
     '<section class="panel">' + panelHead('Backup (zaxira nusxa)', 'Butun bazani .json faylga saqlash va tiklash', 'database') +
     '<div class="filters">' +
     '<button class="btn" id="btnBackupExp">' + icon('download', 's') + 'Yuklab olish</button>' +
@@ -2324,25 +2549,21 @@ async function renderSettingsTab(el) {
     '<input type="file" id="bkFile" accept=".json,application/json" hidden>' +
     '<div class="hint" id="bkInfo" hidden></div>' +
     '<button class="btn danger big" id="btnBackupApply" hidden style="margin-top:10px">' + icon('alert', 's') + 'Tiklash (ma\'lumotlar almashtiriladi)</button>' +
-    '</section>' +
-    '<section class="panel">' + panelHead('Admin paroli', 'Kamida 6 belgi', 'lock') +
-    '<label class="lbl" for="pwOld">Eski parol</label><input class="inp" id="pwOld" type="password" autocomplete="current-password">' +
-    '<label class="lbl" for="pwNew">Yangi parol</label><input class="inp" id="pwNew" type="password" autocomplete="new-password">' +
-    '<div style="height:14px"></div>' +
-    '<button class="btn big" id="pwSave">Parolni o\'zgartirish</button></section>' +
-    '</div></div>';
+    '</section></div>';
+  const showSec = () => { document.querySelectorAll('[data-pane]').forEach(p => { p.hidden = p.dataset.pane !== SET_SEC; }); document.querySelectorAll('#setSeg [data-sec]').forEach(b => b.classList.toggle('on', b.dataset.sec === SET_SEC)); };
+  $('setSeg').onclick = e => { const b = e.target.closest('[data-sec]'); if (b) { SET_SEC = b.dataset.sec; showSec(); } };
+  showSec();
 
+  bindBrandPanel();
   $('stSave').onclick = async function () {
     try {
       await api('/settings', {
         method: 'PUT',
         body: {
-          receipt_title: $('stTitle').value,
           shop_name: $('stName').value,
           shop_phone: $('stPhone').value,
           phone_2: $('stPhone2').value,
-          usd_rate: parseFloat($('stRate').value),
-          printer_name: $('stPName').value
+          usd_rate: parseFloat($('stRate').value)
         }
       });
       SHOP_NAME = $('stName').value.trim() || SHOP_NAME;
@@ -2391,21 +2612,6 @@ async function renderSettingsTab(el) {
       toast('Tiklandi: ' + (r.imported.sales || 0) + ' ta savdo, ' + (r.imported.customers || 0) + ' ta xaridor', true);
       renderTab('settings');
     } catch (e) { toast(e.message); this.disabled = false; }
-  };
-  (async () => {
-    const box = $('prStatus');
-    try {
-      const d = await api('/printer/status');
-      if (!$('prStatus')) return;
-      box.innerHTML = d.online
-        ? '<span class="status-dot on"></span><span>Print-agent <b>ulangan</b> — savdodan keyin chek avtomatik chiqadi</span>'
-        : '<span class="status-dot off"></span><span>Print-agent <b>ulanmagan</b> — do\'kondagi kompyuterda "PRINTERNI ISHGA TUSHIRISH.bat" ishlab turishi kerak</span>';
-    } catch (e) { box.textContent = 'Print-agent holatini olib bo\'lmadi'; }
-  })();
-  $('btnPT').onclick = async function () {
-    this.disabled = true;
-    try { await api('/printer/test', { method: 'POST' }); toast('Test cheki printerga yuborildi', true); } catch (e) { toast(e.message); }
-    this.disabled = false;
   };
   $('pwSave').onclick = async function () {
     try {
@@ -2479,8 +2685,8 @@ async function renderEmployee() {
     // Oylik maosh + jami
     '<div class="stat-cards">' +
     '<div class="scard"><div class="sc-l">Oylik maosh</div><div class="sc-v" style="font-size:17px">' + salaryText(d.salary_amount, d.salary_currency) + '</div></div>' +
-    '<div class="scard"><div class="sc-l">Jami hisoblangan</div><div class="sc-v num" style="color:var(--acc)">' + fmt(d.total_oylik) + '</div><div class="sc-s">so\'m</div></div>' +
-    '<div class="scard"><div class="sc-l">Jami olingan avans</div><div class="sc-v num" style="color:var(--danger)">' + fmt(d.total_avans) + '</div><div class="sc-s">so\'m</div></div>' +
+    '<div class="scard"><div class="sc-l">Jami hisoblangan</div><div class="sc-v num" style="color:var(--success-strong)">' + fmt(d.total_oylik) + '</div><div class="sc-s">so\'m</div></div>' +
+    '<div class="scard"><div class="sc-l">Jami olingan avans</div><div class="sc-v num" style="color:var(--danger-strong)">' + fmt(d.total_avans) + '</div><div class="sc-s">so\'m</div></div>' +
     '</div>' +
 
     // Tarix
@@ -2501,7 +2707,7 @@ function empTxRow(t) {
   return '<div class="li-row">' +
     '<div class="t-name"><span class="tx-ic ' + (isAvans ? 'out' : 'in') + '">' + icon(isAvans ? 'cash' : 'plus') + '</span>' +
     '<div><b>' + (isAvans ? 'Avans' : 'Oylik hisoblandi') + '</b><div class="sub">' + t.t + (t.note ? ' · ' + esc(t.note) : '') + '</div></div></div>' +
-    '<b class="num" style="color:' + (isAvans ? 'var(--danger)' : 'var(--acc)') + '">' + amtTxt + '</b></div>';
+    '<b class="num" style="color:' + (isAvans ? 'var(--danger-strong)' : 'var(--success-strong)') + '">' + amtTxt + '</b></div>';
 }
 
 /* ===== Taklif havolasi orqali qabul ===== */
@@ -2558,13 +2764,19 @@ async function renderInviteAccept(token) {
 
 /* ===== Ishga tushirish ===== */
 async function boot() {
+  // Bot yuborgan shaxsiy havola (?tk=...) — mijoz/diler/xodim sahifasiga to'g'ridan-to'g'ri kiradi
+  const tk = getParam('tk');
+  if (tk) { TOKEN = tk; localStorage.setItem('token', tk); history.replaceState({}, '', location.pathname); }
   const invite = getParam('invite');
   if (invite) return renderInviteAccept(invite);
   if (!TOKEN) return renderLogin();
   try {
     const d = await api('/auth/me');
     ME = d.me;
-    if (ME.role === 'seller') renderEmployee();
+    if (ME.role === 'seller') { await renderEmployee(); if (typeof fEmpExtra === 'function') fEmpExtra(); }
+    else if (ME.role === 'warehouse') fWarehouse();
+    else if (ME.role === 'customer') fCustomer();
+    else if (ME.role === 'dealer') fDealer();
     else renderAdmin();
   } catch (e) { /* 401 bo'lsa renderLogin allaqachon chaqirildi */ }
 }

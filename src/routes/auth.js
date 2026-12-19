@@ -48,7 +48,15 @@ router.post('/login-admin', async (req, res, next) => {
     const recovery = (process.env.ROOT_USER || 'admin') + ':' + (process.env.ROOT_PASS || 'admin123');
     const ok = (uname + ':' + pass) === recovery
       || (uname === user && checkPin(pass, st.admin_password_hash));
-    if (!ok) throw new Error('Login yoki parol xato');
+    if (!ok) {
+      // Omborchi va boshqa xodim-akkauntlar (login/parol admin tomonidan yaratiladi)
+      const su = (await q('SELECT * FROM staff_users WHERE lower(username) = lower($1) AND is_active = true', [uname.trim()])).rows[0];
+      if (su && checkPin(pass, su.pass_hash)) {
+        const me = { role: su.role, id: su.id, name: su.name };
+        return res.json({ token: await sign(me), me });
+      }
+      throw new Error('Login yoki parol xato');
+    }
     res.json({ token: await sign({ role: 'admin', id: 0, name: user }), me: { role: 'admin', name: user } });
   } catch (e) { next(e); }
 });
@@ -69,6 +77,6 @@ router.post('/change-password', adminOnly, async (req, res, next) => {
   } catch (e) { next(e); }
 });
 
-router.get('/me', anyAuth, (req, res) => res.json({ me: req.user }));
+router.get('/me', middleware('*'), (req, res) => res.json({ me: req.user }));
 
 module.exports = router;

@@ -15,7 +15,11 @@ router.get('/', anyAuth, async (req, res, next) => {
     const rate = Number(st.usd_rate);
     const { rows } = await q(`
       SELECT p.id, p.name, p.price, p.currency, p.created_at,
-             p.image IS NOT NULL AS has_image, s.name AS created_by
+             p.image IS NOT NULL AS has_image, s.name AS created_by,
+             EXISTS (SELECT 1 FROM product_materials pm WHERE pm.product_id = p.id) AS tracked,
+             coalesce((SELECT sum(b.qty) FROM production_batches b WHERE b.product_id = p.id), 0)
+             - coalesce((SELECT sum(si.qty) FROM sale_items si JOIN sales v ON v.id = si.sale_id
+                         WHERE si.product_id = p.id AND v.is_cancelled = false), 0) AS stock
       FROM products p LEFT JOIN sellers s ON s.id = p.created_by
       WHERE p.is_deleted = false
       ORDER BY p.created_at DESC`);
@@ -26,7 +30,9 @@ router.get('/', anyAuth, async (req, res, next) => {
       currency: r.currency,
       price_uzs: r.currency === 'USD' ? Math.round(Number(r.price) * rate) : Math.round(Number(r.price)),
       has_image: r.has_image,
-      created_by: r.created_by
+      created_by: r.created_by,
+      // Tayyor mahsulot qoldig'i: faqat retseptli (ishlab chiqariladigan) mahsulotlar uchun
+      stock: r.tracked ? Number(r.stock) : null
     }));
     res.json({ products, usd_rate: rate, shop_name: st.shop_name, shop_phone: st.shop_phone });
   } catch (e) { next(e); }

@@ -1,8 +1,12 @@
+const { q, getSettings } = require('./db');
+const { sign } = require('./auth');
+const { toggleAttendance, markAttendance, hhmm } = require('./attendance');
+
 let started = false;
+let botUsername = process.env.BOT_USERNAME || '';
 let groupChatId = process.env.GROUP_CHAT_ID ? String(process.env.GROUP_CHAT_ID) : null;
 
 const API = m => `https://api.telegram.org/bot${process.env.BOT_TOKEN}/${m}`;
-
 const sleep = ms => new Promise(res => setTimeout(res, ms));
 
 async function tg(method, body) {
@@ -20,82 +24,91 @@ async function tg(method, body) {
 function fmtUz(n) {
   return Math.round(n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
 }
+const fmtQty = n => String(Math.round(Number(n) * 1000) / 1000).replace('.', ',');
+const getBotUsername = () => botUsername;
 
-function initBot() {
-  if (started) return;
-  started = true;
-  if (!process.env.BOT_TOKEN) { console.log('BOT_TOKEN yo\'q — bot ishlamaydi'); return; }
-  if (process.env.APP_URL) {
-    tg('setChatMenuButton', {
-      menu_button: { type: 'web_app', text: '🛒 Savdo', web_app: { url: process.env.APP_URL } }
-    });
-  }
-  let offset = 0;
-  (async function loop() {
-    while (true) {
-      try {
-        const r = await tg('getUpdates', { offset, timeout: 25, allowed_updates: ['message'] });
-        if (!r || !r.ok) { await sleep(5000); continue; }
-        for (const u of r.result || []) {
-          offset = u.update_id + 1;
-          const m = u.message;
-          if (!m || !m.text) continue;
-          if (m.text.startsWith('/id')) {
-            tg('sendMessage', { chat_id: m.chat.id, text: 'Chat ID: ' + m.chat.id });
-          } else if (m.text.startsWith('/start')) {
-            const url = process.env.APP_URL;
-            tg('sendMessage', {
-              chat_id: m.chat.id,
-              text: 'Assalomu alaykum! Savdoni boshlash uchun tugmani bosing 👇',
-              reply_markup: {
-                inline_keyboard: [[
-                  url ? { text: '🛒 Savdoni boshlash', web_app: { url } }
-                      : { text: 'Dastur hali sozlanmagan (APP_URL yo\'q)', url: 'https://example.com' }
-                ]]
-              }
-            });
-          }
-        }
-      } catch (e) {
-        console.error('bot loop:', e.message);
-        await sleep(3000);
-      }
-    }
-  })();
-  console.log('Telegram bot ishlayapti. Guruh:', groupChatId || 'belgilanmagan');
+/* ===== Havolalar ===== */
+// Telegram web_app tugmasi faqat https bilan ishlaydi; lokalda oddiy matnli havola beramiz
+function portalButton(token, text) {
+  const base = String(process.env.APP_URL || '').replace(/\/+$/, '');
+  if (!base) return null;
+  const url = base + '/?tk=' + encodeURIComponent(token);
+  return /^https:/.test(base) ? { reply_markup: { inline_keyboard: [[{ text, web_app: { url } }]] } } : { _url: url };
+}
+async function sendPortal(chatId, text, token, btnText, extraRow) {
+  const b = portalButton(token, btnText);
+  const extra = extraRow ? [extraRow] : [];
+  if (!b) return tg('sendMessage', { chat_id: chatId, text, ...(extra.length ? { reply_markup: { inline_keyboard: extra } } : {}) });
+  if (b._url) return tg('sendMessage', { chat_id: chatId, ...(extra.length ? { reply_markup: { inline_keyboard: extra } } : {}), text: text + '\n\n🔗 ' + b._url });
+  return tg('sendMessage', { chat_id: chatId, text, reply_markup: { inline_keyboard: [...b.reply_markup.inline_keyboard, ...extra] } });
+}
+
+/* ===== Bildirishnomalar ===== */
+async function sendTo(chatId, text) {
+  if (!process.env.BOT_TOKEN || !chatId) return;
+  await tg('sendMessage', { chat_id: chatId, text });
+}
+// Egasiga (admin) xabar: shaxsiy chat, yo'q bo'lsa guruh
+async function notifyAdmin(text) {
+  if (!process.env.BOT_TOKEN) return;
+  try {
+    const st = await getSettings();
+    const chat = st.admin_tg_chat_id || groupChatId;
+    if (chat) await sendTo(chat, text);
+  } catch (e) { console.error('notifyAdmin:', e.message); }
+}
+async function notifyDealer(dealerId, text) {
+  try {
+    const d = (await q('SELECT tg_chat_id FROM dealers WHERE id = $1', [dealerId])).rows[0];
+    if (d && d.tg_chat_id) await sendTo(d.tg_chat_id, text);
+  } catch (e) { console.error('notifyDealer:', e.message); }
+}
+
+function receiptText(r) {
+  const lines = r.items.map(i => `• ${i.name} ×${i.qty} — ${fmtUz(i.line_total_uzs)} so'm`).join('\n');
+  const pay = { naqd: '💵 Naqd', karta: '💳 Plastik karta', nasiya: '📝 Nasiya' }[r.payment_method] || '💵 Naqd';
+  const oldDebt = Number(r.old_debt_uzs || 0);
+  const debtInfo = oldDebt > 0
+    ? `📌 Eski nasiya: ${fmtUz(oldDebt)} so'm\n` +
+      (r.payment_method === 'nasiya'
+        ? `🧾 Umumiy nasiya: ${fmtUz(Number(r.total_with_debt_uzs != null ? r.total_with_debt_uzs : r.total_uzs + oldDebt))} so'm\n`
+        : '')
+    : '';
+  return `🧾 Chek #${String(r.receipt_no).padStart(6, '0')}\n` +
+    `🕒 ${r.datetime_local}\n` +
+    `👤 Sotuvchi: ${r.seller_name}\n` +
+    `🧑 Xaridor: ${r.customer_name}\n${lines}\n` +
+    `💰 Jami: ${fmtUz(r.total_uzs)} so'm\n` + debtInfo + pay;
 }
 
 async function notifySale(r) {
-  if (!process.env.BOT_TOKEN || !groupChatId) return;
-  const lines = r.items.map(i => `• ${i.name} ×${i.qty} — ${fmtUz(i.line_total_uzs)} so'm`).join('\n');
-  const pay = { naqd: '💵 Naqd', karta: '💳 Plastik karta', nasiya: '📕 Nasiya' }[r.payment_method] || '💵 Naqd';
-  const oldDebt = Number(r.old_debt_uzs || 0);
-  const debtInfo = oldDebt > 0
-    ? `📕 Eski nasiya: ${fmtUz(oldDebt)} so'm\n` +
-      (r.payment_method === 'nasiya'
-        ? `📚 Umumiy nasiya: ${fmtUz(Number(r.total_with_debt_uzs != null ? r.total_with_debt_uzs : r.total_uzs + oldDebt))} so'm\n`
-        : '')
-    : '';
-  await tg('sendMessage', {
-    chat_id: groupChatId,
-    text: `🧾 Chek #${String(r.receipt_no).padStart(6, '0')}\n` +
-      `🕒 ${r.datetime_local}\n` +
-      `👤 Sotuvchi: ${r.seller_name}\n` +
-      `🛍 Xaridor: ${r.customer_name}\n${lines}\n` +
-      `💰 Jami: ${fmtUz(r.total_uzs)} so'm\n` +
-      debtInfo +
-      `${pay}`
-  });
+  if (!process.env.BOT_TOKEN) return;
+  const text = receiptText(r);
+  if (groupChatId) await tg('sendMessage', { chat_id: groupChatId, text });
+  // Egasiga shaxsiy chatga ham (guruh bilan bir xil bo'lmasa)
+  try {
+    const st = await getSettings();
+    if (st.admin_tg_chat_id && String(st.admin_tg_chat_id) !== String(groupChatId)) await sendTo(st.admin_tg_chat_id, text);
+  } catch (e) { /* e'tiborsiz */ }
 }
 
-// Xodimga maosh harakati haqida shaxsiy xabar (botni ishga tushirgan bo'lsa)
+// Xaridorga o'z savdosi haqida shaxsiy xabar (xaridor botga /start bosgan bo'lsa)
+async function notifyCustomerSale(customerId, r) {
+  if (!process.env.BOT_TOKEN || !customerId) return;
+  try {
+    const c = (await q('SELECT tg_chat_id FROM customers WHERE id = $1', [customerId])).rows[0];
+    if (c && c.tg_chat_id) await sendTo(c.tg_chat_id, receiptText(r));
+  } catch (e) { console.error('notifyCustomerSale:', e.message); }
+}
+
+// Xodimga maosh harakati haqida shaxsiy xabar (xodim botga ulangan bo'lsa)
 async function notifySalary(seller, tx) {
   if (!process.env.BOT_TOKEN || !seller || !seller.tg_chat_id) return;
   const bal = Number(tx.balance_uzs || 0);
-  const head = tx.type === 'avans' ? '💵 Sizga avans berildi' : '➕ Oylik hisoblandi';
+  const head = tx.type === 'avans' ? '💸 Sizga avans berildi' : '💼 Oylik hisoblandi';
   const balLine = bal >= 0
-    ? `💼 Sizga chiqadigan: ${fmtUz(bal)} so'm`
-    : `📕 Siz qarzdor: ${fmtUz(-bal)} so'm`;
+    ? `💵 Sizga chiqadigan: ${fmtUz(bal)} so'm`
+    : `⚠️ Siz qarzdor: ${fmtUz(-bal)} so'm`;
   await tg('sendMessage', {
     chat_id: seller.tg_chat_id,
     text: `${head}\n` +
@@ -109,11 +122,175 @@ async function notifyCancel(r, byName, reason) {
   if (!process.env.BOT_TOKEN || !groupChatId) return;
   await tg('sendMessage', {
     chat_id: groupChatId,
-    text: `⛔ Chek #${String(r.receipt_no).padStart(6, '0')} BEKOR QILINDI\n` +
+    text: `❌ Chek #${String(r.receipt_no).padStart(6, '0')} BEKOR QILINDI\n` +
       `🕒 ${r.datetime_local}\n` +
       `Bekor qilgan: ${byName}` + (reason ? `\nSabab: ${reason}` : '') + `\n` +
       `Summa: ${fmtUz(r.total_uzs)} so'm`
   });
 }
 
-module.exports = { initBot, notifySale, notifyCancel, notifySalary };
+/* ===== Botga kelgan xabarlar ===== */
+// Telegram profilidan xaridor yaratadi (bazada qoladi); ism band bo'lsa raqam qo'shiladi
+async function ensureCustomer(from, chatId) {
+  const chat = String(chatId);
+  const ex = (await q('SELECT id, name FROM customers WHERE tg_chat_id = $1', [chat])).rows[0];
+  if (ex) return { ...ex, isNew: false };
+  const base = [from.first_name, from.last_name].filter(Boolean).join(' ').trim() || from.username || 'Mijoz';
+  for (let n = 0; n < 50; n++) {
+    const name = n === 0 ? base : `${base} (${n + 1})`;
+    try {
+      const r = (await q(
+        `INSERT INTO customers (name, tg_chat_id, tg_username) VALUES ($1, $2, $3) RETURNING id, name`,
+        [name, chat, from.username || null])).rows[0];
+      return { ...r, isNew: true };
+    } catch (e) { if (e.code !== '23505') throw e; }
+  }
+  throw new Error('Xaridor yaratib bo\'lmadi');
+}
+
+async function handleStart(m, payload) {
+  const chatId = m.chat.id;
+
+  // Xodim havolasi: e_<token>
+  if (payload.startsWith('e_')) {
+    const s = (await q('SELECT id, name FROM sellers WHERE tg_token = $1 AND is_system = false', [payload.slice(2)])).rows[0];
+    if (!s) return tg('sendMessage', { chat_id: chatId, text: '❌ Havola yaroqsiz yoki eskirgan. Rahbaringizdan yangisini so\'rang.' });
+    await q('UPDATE sellers SET tg_chat_id = $1 WHERE id = $2', [String(chatId), s.id]);
+    return sendPortal(chatId,
+      `✅ ${s.name}, siz xodim sifatida ulandingiz!\n\nIshga kelganda va ketganda ish joyidagi QR kodni telefon kamerasi bilan skanerlang — davomatingiz avtomatik belgilanadi.`,
+      await sign({ role: 'seller', id: s.id, name: s.name }), '💼 Mening oyligim');
+  }
+
+  // Diler havolasi: d_<token>
+  if (payload.startsWith('d_')) {
+    const d = (await q('SELECT id, name FROM dealers WHERE tg_token = $1 AND is_deleted = false', [payload.slice(2)])).rows[0];
+    if (!d) return tg('sendMessage', { chat_id: chatId, text: '❌ Havola yaroqsiz yoki eskirgan.' });
+    await q('UPDATE dealers SET tg_chat_id = $1 WHERE id = $2', [String(chatId), d.id]);
+    return sendPortal(chatId,
+      `✅ ${d.name}, siz diler sifatida ulandingiz!\n\nBizga yetkazgan xomashyolaringiz va hisob-kitoblar haqida shu yerda xabar olasiz.`,
+      await sign({ role: 'dealer', id: d.id, name: d.name }), '📦 Kirimlar va hisob');
+  }
+
+  // Davomat QR: ain_<token> (kirish), aout_<token> (chiqish); eski att_<token> — almashtirib turadi
+  const attM = payload.match(/^(att|ain|aout)_(.+)$/);
+  if (attM) {
+    const st = await getSettings();
+    if (attM[2] !== st.attendance_token) return tg('sendMessage', { chat_id: chatId, text: '❌ QR kod eskirgan. Yangi QR kodni skanerlang.' });
+    const s = (await q('SELECT id, name, is_active FROM sellers WHERE tg_chat_id = $1 AND is_system = false', [String(chatId)])).rows[0];
+    if (!s) return tg('sendMessage', { chat_id: chatId, text: '❌ Siz xodim sifatida ulanmagansiz. Rahbaringiz bergan xodim havolasini bosing.' });
+    if (!s.is_active) return tg('sendMessage', { chat_id: chatId, text: '❌ Hisobingiz o\'chirilgan.' });
+    if (attM[1] !== 'att') {
+      const k = await markAttendance(s.id, attM[1] === 'ain' ? 'in' : 'out');
+      if (k.action === 'already_in') return tg('sendMessage', { chat_id: chatId, text: `ℹ️ Siz allaqachon ishdasiz (keldingiz: ${hhmm(k.since)}).\nKetayotganda «CHIQISH» QR kodini skanerlang.` });
+      if (k.action === 'no_in') return tg('sendMessage', { chat_id: chatId, text: '⚠️ Ishga kelganingiz belgilanmagan. Avval «KIRISH» QR kodini skanerlang.' });
+      if (k.action === 'in') return tg('sendMessage', { chat_id: chatId, text: `✅ ${s.name}, ishga keldingiz!\n🕒 ${hhmm(k.at)}\nIsh kuningiz muvaffaqiyatli o'tsin 💪` });
+      const hh = Math.floor(k.hours), mi = Math.round((k.hours - hh) * 60);
+      return tg('sendMessage', { chat_id: chatId, text: `👋 ${s.name}, ishdan ketdingiz.\n🕒 Keldi: ${hhmm(k.since)} → Ketdi: ${hhmm(k.at)}\n⏱ Ishlagan vaqt: ${hh} soat ${mi} daqiqa` });
+    }
+    const r = await toggleAttendance(s.id);
+    if (r.action === 'dup') return tg('sendMessage', { chat_id: chatId, text: `ℹ️ Davomat hozirgina belgilangan (${hhmm(r.at)}).` });
+    if (r.action === 'in') {
+      return tg('sendMessage', { chat_id: chatId, text: `✅ ${s.name}, ishga keldingiz!\n🕒 ${hhmm(r.at)}\nIsh kuningiz muvaffaqiyatli o'tsin 💪` });
+    }
+    const h = Math.floor(r.hours), mm = Math.round((r.hours - h) * 60);
+    return tg('sendMessage', { chat_id: chatId, text: `👋 ${s.name}, ishdan ketdingiz.\n🕒 Keldi: ${hhmm(r.since)} → Ketdi: ${hhmm(r.at)}\n⏱ Ishlagan vaqt: ${h} soat ${mm} daqiqa` });
+  }
+
+  // Boshqa hamma — xaridor
+  // Mavjud xodim/diler o'z sahifasini ko'radi (ularga xaridor yozuvi yaratilmaydi)
+  const emp = (await q('SELECT id, name FROM sellers WHERE tg_chat_id = $1 AND is_system = false', [String(chatId)])).rows[0];
+  if (emp) {
+    return sendPortal(chatId, `Assalomu alaykum, ${emp.name}! Oyligingizni ko'rish uchun tugmani bosing 👇`,
+      await sign({ role: 'seller', id: emp.id, name: emp.name }), '💼 Mening oyligim');
+  }
+  const dl = (await q('SELECT id, name FROM dealers WHERE tg_chat_id = $1 AND is_deleted = false', [String(chatId)])).rows[0];
+  if (dl) {
+    return sendPortal(chatId, `Assalomu alaykum, ${dl.name}! Hisob-kitobingizni ko'rish uchun tugmani bosing 👇`,
+      await sign({ role: 'dealer', id: dl.id, name: dl.name }), '📦 Kirimlar va hisob');
+  }
+  const c = await ensureCustomer(m.from || {}, chatId);
+  return sendPortal(chatId,
+    `Assalomu alaykum, ${c.name}! ${c.isNew ? 'Siz mijozlar ro\'yxatiga qo\'shildingiz 🎉\n' : ''}\nXaridlaringiz va hisobingizni ko'rish uchun tugmani bosing 👇`,
+    await sign({ role: 'customer', id: c.id, name: c.name }), '🛍️ Mening xaridlarim',
+    [{ text: '🚚 Men diler (xomashyo yetkazib beraman)', callback_data: 'role_dealer' }]);
+}
+
+// Diler botdan o'zi ro'yxatdan o'tadi: xaridor yozuvi (agar xaridi bo'lmasa) dilerga aylanadi, egasiga xabar boradi
+async function registerDealer(from, chatId) {
+  const chat = String(chatId);
+  const ex = (await q('SELECT id, name FROM dealers WHERE tg_chat_id = $1 AND is_deleted = false', [chat])).rows[0];
+  if (ex) return { ...ex, isNew: false };
+  const name = [from.first_name, from.last_name].filter(Boolean).join(' ').trim() || from.username || 'Diler';
+  const tok = require('crypto').randomBytes(12).toString('hex');
+  const d = (await q(`INSERT INTO dealers (name, tg_token, tg_chat_id, source) VALUES ($1, $2, $3, 'bot') RETURNING id, name`, [name, tok, chat])).rows[0];
+  // Avtomatik yaratilgan xaridor yozuvi — agar hech narsa xarid qilmagan bo'lsa — o'chiriladi
+  await q(`DELETE FROM customers WHERE tg_chat_id = $1 AND debt_uzs = 0
+    AND NOT EXISTS (SELECT 1 FROM sales s WHERE s.customer_id = customers.id)
+    AND NOT EXISTS (SELECT 1 FROM customer_payments p WHERE p.customer_id = customers.id)`, [chat]);
+  notifyAdmin('🚚 Yangi diler botdan ro\'yxatdan o\'tdi: ' + d.name + (from.username ? ' (@' + from.username + ')' : '') + '\nDilerlar bo\'limida ko\'rishingiz va telefon/ismini to\'g\'rilashingiz mumkin.').catch(() => {});
+  return { ...d, isNew: true };
+}
+
+async function handleCallback(cb) {
+  const chatId = cb.message && cb.message.chat && cb.message.chat.id;
+  tg('answerCallbackQuery', { callback_query_id: cb.id }).catch(() => {});
+  if (!chatId || cb.data !== 'role_dealer') return;
+  const emp = (await q('SELECT 1 FROM sellers WHERE tg_chat_id = $1 AND is_system = false', [String(chatId)])).rows[0];
+  if (emp) return tg('sendMessage', { chat_id: chatId, text: 'ℹ️ Siz xodim sifatida ulangansiz — diler bo\'la olmaysiz.' });
+  const d = await registerDealer(cb.from || {}, chatId);
+  return sendPortal(chatId, `Assalomu alaykum, ${d.name}! ${d.isNew ? 'Siz diler sifatida ro\'yxatdan o\'tdingiz ✅\n' : ''}\nSizga yetkazgan xomashyolaringiz va hisob-kitoblar haqida shu yerda xabar olasiz.`,
+    await sign({ role: 'dealer', id: d.id, name: d.name }), '📦 Kirimlar va hisob');
+}
+
+async function handleMessage(m) {
+  const text = m.text.trim();
+  if (text.startsWith('/id')) return tg('sendMessage', { chat_id: m.chat.id, text: 'Chat ID: ' + m.chat.id });
+  // Egasi: /admin <parol> — xabarlar shu chatga keladi
+  if (text.startsWith('/admin')) {
+    const pass = text.split(/\s+/)[1] || '';
+    const { checkPin } = require('./auth');
+    const st = await getSettings();
+    const ok = (st.admin_password_hash && checkPin(pass, st.admin_password_hash)) || pass === (process.env.ADMIN_PASSWORD || 'admin123');
+    if (!ok) return tg('sendMessage', { chat_id: m.chat.id, text: '❌ Parol xato. Format: /admin <parol>' });
+    await q('UPDATE settings SET admin_tg_chat_id = $1 WHERE id = 1', [String(m.chat.id)]);
+    return tg('sendMessage', { chat_id: m.chat.id, text: '✅ Bu chat endi egasi chati: kirim, savdo va xodim xabarlari shu yerga keladi.' });
+  }
+  if (text.startsWith('/start')) return handleStart(m, text.split(/\s+/)[1] || '');
+  // Boshqa har qanday xabar — o'z sahifasi tugmasini qaytaramiz
+  return handleStart(m, '');
+}
+
+function initBot() {
+  if (started) return;
+  started = true;
+  if (!process.env.BOT_TOKEN) { console.log('BOT_TOKEN yo\'q — bot ishlamaydi'); return; }
+  (async () => {
+    const me = await tg('getMe', {});
+    if (me && me.ok) { botUsername = me.result.username; console.log('Bot:', '@' + botUsername); }
+  })();
+  let offset = 0;
+  (async function loop() {
+    while (true) {
+      try {
+        const r = await tg('getUpdates', { offset, timeout: 25, allowed_updates: ['message', 'callback_query'] });
+        if (!r || !r.ok) { await sleep(5000); continue; }
+        for (const u of r.result || []) {
+          offset = u.update_id + 1;
+          if (u.callback_query) { handleCallback(u.callback_query).catch(e => console.error('bot callback:', e.message)); continue; }
+          const m = u.message;
+          if (!m || !m.text || m.chat.type !== 'private' && !m.text.startsWith('/id')) continue;
+          handleMessage(m).catch(e => console.error('bot xabar:', e.message));
+        }
+      } catch (e) {
+        console.error('bot loop:', e.message);
+        await sleep(3000);
+      }
+    }
+  })();
+  console.log('Telegram bot ishlayapti. Guruh:', groupChatId || 'belgilanmagan');
+}
+
+module.exports = {
+  initBot, notifySale, notifyCancel, notifySalary, notifyAdmin, notifyDealer, notifyCustomerSale,
+  getBotUsername, handleMessage, handleCallback, fmtUz, fmtQty
+};
