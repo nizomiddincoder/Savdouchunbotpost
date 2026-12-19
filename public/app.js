@@ -2847,6 +2847,14 @@ async function boot() {
     else if (ME.role === 'customer') fCustomer();
     else if (ME.role === 'dealer') fDealer();
     else renderAdmin();
-  } catch (e) { /* 401 bo'lsa renderLogin allaqachon chaqirildi */ }
+  } catch (e) {
+    // 401 bo'lsa renderLogin allaqachon chaqirilgan. Boshqa xato (masalan, baza ulanmagan) — bo'sh ekran o'rniga xabar
+    if (TOKEN) {
+      document.body.innerHTML = '<div style="min-height:100vh;display:flex;align-items:center;justify-content:center;padding:20px;font-family:system-ui,sans-serif;color:#e5e7eb;background:#0b1220"><div style="max-width:420px;text-align:center">' +
+        '<h2 style="margin:0 0 8px">Server javob bermayapti</h2><p style="color:#9ca3af;margin:0 0 16px">' + esc(e.message || 'Xato') + '</p>' +
+        '<button onclick="location.reload()" style="padding:10px 18px;border-radius:10px;border:0;background:#2563eb;color:#fff;font-size:15px;cursor:pointer">Qayta urinish</button> ' +
+        '<button onclick="localStorage.removeItem(\'token\');location.reload()" style="padding:10px 18px;border-radius:10px;border:1px solid #374151;background:transparent;color:#e5e7eb;font-size:15px;cursor:pointer">Chiqish</button></div></div>';
+    }
+  }
 }
 boot();
