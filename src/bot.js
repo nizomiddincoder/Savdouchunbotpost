@@ -210,6 +210,23 @@ async function sendAttendanceScan(m) {
   return tg('sendMessage', { chat_id: chatId, text: 'ℹ️ Skaner internetdagi (https) manzilda ishlaydi. Hozircha ish joyidagi QR kodni telefon kamerasi bilan skanerlang.' });
 }
 
+// Botdan oddiy matn yozgan mijoz/lead xabari — adminning «Xabarlar» bo'limiga tushadi
+async function saveIncoming(m) {
+  const chat = String(m.chat.id), text = (m.text || '').trim();
+  if (!text || text.startsWith('/')) return false;
+  const c = (await q('SELECT id, name FROM customers WHERE tg_chat_id = $1', [chat])).rows[0];
+  const l = c ? null : (await q('SELECT id, name FROM leads WHERE tg_chat_id = $1 AND is_deleted = false ORDER BY id DESC LIMIT 1', [chat])).rows[0];
+  const who = c || l;
+  if (!who) return false;
+  const col = c ? 'customer_id' : 'lead_id';
+  const recent = (await q(`SELECT 1 FROM messages WHERE ${col} = $1 AND direction = 'in' AND created_at > now() - interval '30 minutes' LIMIT 1`, [who.id])).rows[0];
+  await q(`INSERT INTO messages (${col}, direction, text) VALUES ($1, 'in', $2)`, [who.id, text.slice(0, 3000)]);
+  notifyAdmin('💬 ' + who.name + ':\n' + text.slice(0, 300) + '\n\n«Xabarlar» bo\'limida javob bering.').catch(() => {});
+  if (!recent) await tg('sendMessage', { chat_id: m.chat.id, text: '✅ Xabaringiz yetkazildi. Tez orada javob beramiz.' });
+  return true;
+}
+const sendText = async (chatId, text) => { const r = await tg('sendMessage', { chat_id: chatId, text }); return !!(r && r.ok); };
+
 async function handleStart(m, payload) {
   const chatId = m.chat.id;
 
@@ -425,6 +442,8 @@ async function handleMessage(m) {
   if (/^(📅\s*)?kelgan kunlarim$/i.test(text)) return empDays(m);
   if (/^(📷\s*)?davomat$/i.test(text)) return sendAttendanceScan(m);
   if (text.startsWith('/start')) return handleStart(m, text.split(/\s+/)[1] || '');
+  // Xaridor/lead yozgan oddiy matn — adminga yozishma sifatida boradi
+  if (await saveIncoming(m)) return;
   // Boshqa har qanday xabar — o'z sahifasi tugmasini qaytaramiz
   return handleStart(m, '');
 }
@@ -460,6 +479,6 @@ function initBot() {
 }
 
 module.exports = {
-  initBot, notifySale, notifyCancel, notifySalary, notifyAdmin, notifyDealer, notifyEmployee, welcomeCustomer, sendTo, notifyCustomerSale,
+  initBot, notifySale, notifyCancel, notifySalary, notifyAdmin, notifyDealer, notifyEmployee, welcomeCustomer, sendTo, sendText, notifyCustomerSale,
   getBotUsername, handleMessage, handleCallback, fmtUz, fmtQty
 };

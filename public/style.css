@@ -1189,3 +1189,28 @@ th.att-c.now { color: var(--primary); }
 .ai-dots i:nth-child(2){animation-delay:.15s}.ai-dots i:nth-child(3){animation-delay:.3s}
 @keyframes aiDot{0%,80%,100%{opacity:.25;transform:scale(.8)}40%{opacity:1;transform:scale(1.15)}}
 @media(max-width:768px){.ai-fab{right:14px;bottom:76px;height:46px}.ai-box{right:10px;bottom:130px;height:min(520px,calc(100vh - 160px))}}
+
+/* ===== Xabarlar (chat) ===== */
+.nav-badge{margin-left:auto;background:#EF4444;color:#fff;border-radius:999px;font-size:11px;font-weight:700;min-width:20px;height:20px;padding:0 6px;display:inline-flex;align-items:center;justify-content:center}
+.chat-wrap{display:grid;grid-template-columns:320px 1fr;gap:14px;height:calc(100vh - 190px);min-height:420px}
+.chat-list{overflow-y:auto;padding:6px}
+.chat-th{display:flex;gap:10px;align-items:center;padding:10px;border-radius:12px;cursor:pointer}
+.chat-th:hover{background:var(--soft2)}.chat-th.on{background:var(--soft2);box-shadow:inset 0 0 0 1px var(--border,#ffffff22)}
+.chat-th-b{flex:1;min-width:0}.chat-th-top{display:flex;justify-content:space-between;gap:8px}
+.chat-th-last{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chat-pane{display:flex;flex-direction:column;overflow:hidden;padding:0}
+.chat-head{display:flex;gap:10px;align-items:center;padding:12px 14px;border-bottom:1px solid var(--border,#ffffff1a)}
+.chat-back{display:none}
+.chat-msgs{flex:1;overflow-y:auto;padding:14px;display:flex;flex-direction:column;gap:8px}
+.chat-b{max-width:75%;padding:8px 12px;border-radius:14px;word-break:break-word;font-size:14px}
+.chat-b.in{align-self:flex-start;background:var(--soft2)}
+.chat-b.out{align-self:flex-end;background:#2563EB;color:#fff}
+.chat-t{font-size:11px;opacity:.65;margin-top:3px;text-align:right}
+.chat-form{display:flex;gap:8px;padding:10px;border-top:1px solid var(--border,#ffffff1a)}
+.chat-form textarea{flex:1;resize:none;max-height:120px}
+@media (max-width:820px){
+  .chat-wrap{grid-template-columns:1fr;height:calc(100vh - 170px)}
+  .chat-wrap .chat-pane{display:none}
+  .chat-wrap.show-pane .chat-list{display:none}.chat-wrap.show-pane .chat-pane{display:flex}
+  .chat-back{display:inline-flex}
+}

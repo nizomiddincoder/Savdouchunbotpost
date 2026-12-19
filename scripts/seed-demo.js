@@ -33,7 +33,7 @@ async function seedDemo(opts = {}) {
     return false;
   }
   if (reset) {
-    await q(`TRUNCATE expenses, lead_log, leads, attendance, product_materials, material_receipt_items, material_receipts, dealer_payments, materials, dealers, staff_users,
+    await q(`TRUNCATE messages, expenses, lead_log, leads, attendance, product_materials, material_receipt_items, material_receipts, dealer_payments, materials, dealers, staff_users,
              employee_tx, invites, sale_items, sales, customer_payments, customers, products, sellers RESTART IDENTITY CASCADE`);
   }
 

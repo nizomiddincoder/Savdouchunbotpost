@@ -149,6 +149,19 @@ async function initDb() {
   `);
   await q(`ALTER TABLE leads ADD COLUMN IF NOT EXISTS tg_chat_id TEXT`);
   await q(`ALTER TABLE leads ADD COLUMN IF NOT EXISTS tg_username TEXT`);
+  // Admin va mijoz (bot) yozishmasi
+  await q(`CREATE TABLE IF NOT EXISTS messages (
+    id SERIAL PRIMARY KEY,
+    customer_id INT REFERENCES customers(id) ON DELETE CASCADE,
+    lead_id INT REFERENCES leads(id) ON DELETE CASCADE,
+    direction TEXT NOT NULL,            -- 'in' (mijozdan) | 'out' (admindan)
+    text TEXT NOT NULL,
+    by_name TEXT,
+    is_read BOOLEAN NOT NULL DEFAULT false,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+  )`);
+  await q(`CREATE INDEX IF NOT EXISTS messages_cust_idx ON messages (customer_id, id)`);
+  await q(`CREATE INDEX IF NOT EXISTS messages_lead_idx ON messages (lead_id, id)`);
   await q(`CREATE TABLE IF NOT EXISTS sale_returns (
     id SERIAL PRIMARY KEY,
     sale_id INT NOT NULL REFERENCES sales(id) ON DELETE CASCADE,

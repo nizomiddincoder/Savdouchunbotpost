@@ -59,6 +59,7 @@ app.use('/api', require('./src/routes/factory'));
 app.use('/api', require('./src/routes/leads'));
 app.use('/api', require('./src/routes/expenses'));
 app.use('/api', require('./src/routes/ai'));
+app.use('/api', require('./src/routes/chat'));
 app.use('/api', employeeRoutes);
 app.use('/api', adminRoutes);
 

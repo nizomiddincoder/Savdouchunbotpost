@@ -34,6 +34,7 @@ const TABLES = [
   { name: 'attendance', columns: ['id', 'seller_id', 'work_date', 'check_in', 'check_out'] },
   { name: 'leads', columns: ['id', 'name', 'phone', 'source', 'stage', 'note', 'amount_uzs', 'assigned_name', 'next_contact', 'customer_id', 'lost_reason', 'is_deleted', 'created_at', 'updated_at', 'closed_at', 'tg_chat_id', 'tg_username'] },
   { name: 'lead_log', columns: ['id', 'lead_id', 'from_stage', 'to_stage', 'by_name', 'created_at'] },
+  { name: 'messages', columns: ['id', 'customer_id', 'lead_id', 'direction', 'text', 'by_name', 'is_read', 'created_at'] },
   { name: 'expenses', columns: ['id', 'category', 'amount_uzs', 'note', 'spent_on', 'in_cost', 'by_name', 'created_at'] }
 ];
 
@@ -114,7 +115,7 @@ router.post('/import', adminOnly, async (req, res, next) => {
 
     // Barcha ma'lumot jadvallari tozalanadi (tranzaksiya ichida — xato bo'lsa hammasi qaytadi)
     await client.query(
-      'TRUNCATE TABLE expenses, lead_log, leads, sale_returns, branding, material_usage, production_batches, attendance, product_materials, material_receipt_items, material_receipts, dealer_payments, materials, dealers, staff_users, employee_tx, invites, sale_items, sales, customer_payments, customers, products, sellers RESTART IDENTITY CASCADE');
+      'TRUNCATE TABLE messages, expenses, lead_log, leads, sale_returns, branding, material_usage, production_batches, attendance, product_materials, material_receipt_items, material_receipts, dealer_payments, materials, dealers, staff_users, employee_tx, invites, sale_items, sales, customer_payments, customers, products, sellers RESTART IDENTITY CASCADE');
 
     const imported = {};
     for (const t of DATA_TABLES) {

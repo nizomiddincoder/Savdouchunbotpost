@@ -42,6 +42,7 @@ const IC = {
   moon: '<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>',
   search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
+  chat: '<path d="M21 12a8 8 0 0 1-11.6 7.1L3 21l1.9-5.6A8 8 0 1 1 21 12z"/>',
   minus: '<path d="M5 12h14"/>',
   x: '<path d="M18 6 6 18M6 6l12 12"/>',
   edit: '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>',
@@ -2360,7 +2361,7 @@ async function renderCustomersTab(el) {
           '<td class="r num">' + fmt(c.total_spent) + '</td>' +
           '<td class="muted num">' + esc(c.last_visit || '—') + '</td>' +
           '<td>' + (c.first_seen && c.first_seen.slice(0, 7) === month ? '<span class="badge b-ok">Yangi</span>' : '<span class="badge b-neu">Doimiy</span>') + '</td>' +
-          '<td><div class="acts">' + (c.debt_uzs > 0 ? '<button class="icon-btn sm flat" data-rem="' + c.id + '" title="Qarz haqida xabar yuborish" aria-label="Qarz haqida xabar yuborish">' + icon('send', 's') + '</button>' : '') + '<button class="icon-btn sm flat" title="Tarix va qarz" aria-label="Tarix va qarz">' + icon('history', 's') + '</button></div></td>' +
+          '<td><div class="acts"><button class="icon-btn sm flat" data-chat="c' + c.id + '" title="Xabarlashish" aria-label="Xabarlashish">' + icon('chat', 's') + '</button>' + (c.debt_uzs > 0 ? '<button class="icon-btn sm flat" data-rem="' + c.id + '" title="Qarz haqida xabar yuborish" aria-label="Qarz haqida xabar yuborish">' + icon('send', 's') + '</button>' : '') + '<button class="icon-btn sm flat" title="Tarix va qarz" aria-label="Tarix va qarz">' + icon('history', 's') + '</button></div></td>' +
           '</tr>'
         ).join('') + '</tbody></table></div>'
       : '<div class="panel empty">' + icon('search') + (q ? '«' + esc(q) + '» bo\'yicha xaridor topilmadi' : 'Xaridorlar yo\'q') + '</div>';
@@ -2403,6 +2404,8 @@ async function renderCustomersTab(el) {
   };
   $('btnRemindAll').onclick = remindAllDebtors;
   $('cTable').onclick = e => {
+    const ch = e.target.closest('[data-chat]');
+    if (ch) { openChat(ch.dataset.chat); return; }
     const rm = e.target.closest('[data-rem]');
     if (rm) { remindDebtor(+rm.dataset.rem); return; }
     const h = e.target.closest('[data-hist]');
@@ -2450,6 +2453,7 @@ async function openCustomerHistory(id, onChange) {
     '<div class="scard"><div class="sc-l">Savdolar</div><div class="sc-v num">' + d.sales.filter(s => !s.is_cancelled).length + ' ta</div></div></div>' +
     '<div class="filters">' +
     '<button class="btn" id="chPay">' + icon('cash', 's') + 'To\'lov qayd etish</button>' +
+    '<button class="btn ghost" id="chChat">' + icon('chat', 's') + 'Xabarlashish</button>' +
     (c.debt_uzs > 0 ? '<button class="btn ghost" id="chRemind">' + icon('send', 's') + 'Qarz haqida xabar</button>' : '') +
     '<button class="btn ghost" id="chFix">' + icon('edit', 's') + 'Qarzni tuzatish</button>' +
     '</div>' +
@@ -2493,6 +2497,7 @@ async function openCustomerHistory(id, onChange) {
     } catch (e) { toast(e.message); }
   };
   if ($('chRemind')) $('chRemind').onclick = () => remindDebtor(id);
+  $('chChat').onclick = () => { closeModal(); openChat('c' + id); };
   $('chFix').onclick = async () => {
     const r = await amountModal({
       title: 'Qarzni tuzatish', text: 'Hozirgi qarz: ' + dualMoney(c.debt_uzs),
