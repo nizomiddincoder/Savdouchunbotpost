@@ -59,10 +59,10 @@ async function ldTab(el) {
     kpi('Otkaz', st.lost, '#94A3B8') + kpi('Konversiya', String(st.conversion).replace('.', ',') + '%', 'var(--primary)') + '</div>' +
     ((st.overdue || st.today) ? '<div class="ld-alert">' + icon('clock', 's') + (st.today ? 'Bugun aloqa qilish kerak: <b>' + st.today + ' ta</b>' : '') +
       (st.overdue ? (st.today ? ' · ' : '') + '<span style="color:var(--danger-strong)">Muddati o\'tgan: <b>' + st.overdue + ' ta</b></span>' : '') + '</div>' : '') +
-    '<div class="ld-bar">' + ldSeg('ldView', [['board', 'Kanban'], ['list', "Ro'yxat"]], LD.view) + ldSeg('ldRange', LD_RANGES, LD.range) +
+    '<div class="ld-bar">' + ldSeg('ldView', [['board', 'Kanban'], ['list', "Ro'yxat"], ['stats', 'Tahlil (manbalar)']], LD.view) + ldSeg('ldRange', LD_RANGES, LD.range) +
     '<select class="inp" id="ldSrc"><option value="">Barcha manbalar</option>' + LD.meta.sources.map(s => '<option value="' + s.key + '"' + (LD.source === s.key ? ' selected' : '') + '>' + esc(s.name) + '</option>').join('') + '</select>' +
     '<input class="inp" id="ldQ" placeholder="Ism, telefon yoki izoh…" value="' + esc(LD.q) + '" autocomplete="off"></div>' +
-    '<div id="ldBody">' + (LD.view === 'board' ? ldBoard(d.leads) : ldList(d.leads)) + '</div>';
+    '<div id="ldBody">' + (LD.view === 'board' ? ldBoard(d.leads) : LD.view === 'stats' ? ldAnalytics(st) : ldList(d.leads)) + '</div>';
 
   const reload = () => renderTab('leads');
   $('ldNew').onclick = () => ldModal(null, reload);
@@ -153,6 +153,60 @@ async function ldModal(id, done) {
 
 FTABS.leads = ldTab;
 
+
+/* ===== Manba tahlili (Leadlar → Tahlil va Boshqaruv uchun umumiy) ===== */
+const ldPct = v => String(v).replace('.', ',') + '%';
+const ldWeek = w => w.slice(8, 10) + '.' + w.slice(5, 7);
+
+function ldSourceBars(s) {
+  if (!s.sources.length) return '<div class="empty">' + icon('users') + 'Bu davrda lead yo\'q</div>';
+  const top = s.sources[0];
+  return '<div class="lds-top">Eng ko\'p lead: <b style="color:' + top.color + '">' + esc(top.name) + '</b> — ' + top.c + ' ta (' + ldPct(top.share) + ')</div>' +
+    s.sources.map(x => '<div class="lds-row"><div class="lds-name"><span class="ld-dot" style="--c:' + x.color + '"></span>' + esc(x.name) + '</div>' +
+      '<div class="lds-track"><div class="lds-fill" style="width:' + Math.max(3, x.share) + '%;background:' + x.color + '"></div></div>' +
+      '<div class="lds-val"><b>' + x.c + '</b> <span class="muted">' + ldPct(x.share) + '</span></div></div>').join('');
+}
+
+function ldSourceCards(s) {
+  if (!s.sources.length) return '';
+  const best = s.sources.filter(x => x.c >= 3).sort((a, b) => b.conversion - a.conversion)[0];
+  return '<div class="lds-cards">' + s.sources.map(x =>
+    '<div class="lds-card" style="--c:' + x.color + '"><div class="lds-ch"><span class="ld-dot" style="--c:' + x.color + '"></span><b>' + esc(x.name) + '</b>' +
+    (best && best.key === x.key ? '<span class="lds-best">Eng sifatli</span>' : '') + '</div>' +
+    '<div class="lds-nums"><span class="lds-big">' + x.c + '<small> lead</small></span><span class="lds-won">' + x.won + ' zakaz</span></div>' +
+    '<div class="lds-track" style="margin-top:8px"><div class="lds-fill" style="width:' + Math.min(100, x.conversion) + '%;background:' + x.color + '"></div></div>' +
+    '<div class="lds-meta"><span>' + ldPct(x.conversion) + ' konversiya</span><b style="color:var(--success-strong)">' + (x.s ? fmt(x.s) + " so'm" : '—') + '</b></div></div>').join('') + '</div>';
+}
+
+function ldTrend(s) {
+  const max = Math.max(...s.trend.map(t => t.total), 1);
+  const srcs = LD.meta.sources;
+  return '<div class="ldt-chart">' + s.trend.map(t => {
+    const segs = srcs.filter(so => t.by[so.key]).map(so => '<div class="ldt-seg" style="height:' + Math.round(t.by[so.key] * 100 / max) + 'px;background:' + so.color + '" title="' + esc(so.name) + ': ' + t.by[so.key] + '"></div>').join('');
+    return '<div class="ldt-col"><div class="ldt-val">' + (t.total || '') + '</div><div class="ldt-stack">' + segs + '</div><div class="ldt-lbl">' + ldWeek(t.w) + '</div></div>';
+  }).join('') + '</div><div class="ldt-legend">' + srcs.map(so => '<span><span class="ld-dot" style="--c:' + so.color + '"></span>' + esc(so.name) + '</span>').join('') + '</div>';
+}
+
+function ldOps(s) {
+  if (!s.operators.length) return '<div class="empty">' + icon('users') + 'Ma\'lumot yo\'q</div>';
+  return '<table class="ldf-src"><thead><tr><th>Xodim</th><th class="r">Lead</th><th class="r">Jarayonda</th><th class="r">Zakaz</th><th class="r">Otkaz</th><th class="r">Konversiya</th></tr></thead><tbody>' +
+    s.operators.map(o => '<tr><td><b>' + esc(o.name) + '</b></td><td class="r num">' + o.c + '</td><td class="r num">' + o.active + '</td><td class="r num" style="color:var(--success-strong)">' + o.won +
+      '</td><td class="r num">' + o.lost + '</td><td class="r num"><b>' + ldPct(o.conversion) + '</b></td></tr>').join('') + '</tbody></table>';
+}
+
+function ldLostWhy(s) {
+  if (!s.lost_reasons.length) return '<div class="empty">' + icon('users') + 'Otkaz yo\'q</div>';
+  const max = Math.max(...s.lost_reasons.map(x => x.c), 1);
+  return s.lost_reasons.map(x => '<div class="lds-row"><div class="lds-name">' + esc(x.reason) + '</div><div class="lds-track"><div class="lds-fill" style="width:' + Math.round(x.c * 100 / max) + '%;background:#94A3B8"></div></div><div class="lds-val"><b>' + x.c + '</b></div></div>').join('');
+}
+
+function ldAnalytics(s) {
+  const p = (t, sub, body) => '<section class="panel" style="margin-bottom:14px"><div class="p-head"><div class="p-head-l"><div><div class="p-title">' + t + '</div>' + (sub ? '<div class="p-sub">' + sub + '</div>' : '') + '</div></div></div>' + body + '</section>';
+  return p('Lead qayerdan kelmoqda?', 'Manbalar bo\'yicha leadlar soni, zakazga aylanishi va konversiya', '<div class="ldf-grid"><div>' + ldSourceBars(s) + '</div><div>' + ldSourceCards(s).replace('lds-cards', 'lds-cards two') + '</div></div>') +
+    p('Haftalik dinamika', 'Oxirgi 8 hafta: har haftada kelgan leadlar manbalar kesimida', ldTrend(s)) +
+    '<div class="ldf-grid">' + p('Xodimlar kesimida', 'Har bir xodimning leadlari va natijasi', ldOps(s)) + p('Otkaz sabablari', 'Nega mijozlar rad etmoqda', ldLostWhy(s)) + '</div>';
+}
+
 /* ===== Yon menyuga qo'shish ===== */
 (function () {
   const origInit = fInit;
@@ -175,10 +229,7 @@ async function ldDashDraw(box) {
       '<div class="ldf-track"><div class="ldf-bar" style="width:' + w + '%;background:' + x.color + '"><span>' + x.c + '</span></div></div>' +
       '<div class="ldf-pct">' + pct + '%</div></div>';
   }).join('');
-  const srcs = s.sources.length ? '<table class="ldf-src"><thead><tr><th>Manba</th><th class="r">Lead</th><th class="r">Zakaz</th><th class="r">Konversiya</th></tr></thead><tbody>' +
-    s.sources.map(x => '<tr><td><span class="ld-dot" style="--c:' + x.color + '"></span>' + esc(x.name) + '</td><td class="r num">' + x.c + '</td><td class="r num">' + x.won +
-      '</td><td class="r num"><b>' + String(x.conversion).replace('.', ',') + '%</b></td></tr>').join('') + '</tbody></table>'
-    : '<div class="empty">' + icon('users') + 'Bu davrda lead yo\'q</div>';
+  const srcs = '<div class="lds-title">Lead qayerdan kelmoqda?</div>' + ldSourceBars(s);
   const kp = (l, v, c) => '<div class="ldf-kpi"><div class="muted sm">' + l + '</div><div class="ldf-kv"' + (c ? ' style="color:' + c + '"' : '') + '>' + v + '</div></div>';
   box.innerHTML = '<div class="p-head"><div class="p-head-l"><span class="ttl-ic">' + icon('phone') + '</span><div><div class="p-title">Lead voronka</div>' +
     '<div class="p-sub">Kelgan leadlar bosqichlar va manbalar bo\'yicha</div></div></div>' +
@@ -188,7 +239,8 @@ async function ldDashDraw(box) {
     kp('Zakaz summasi', fmt(s.won_sum) + ' <small>so\'m</small>', '#10B981') + '</div>' +
     ((s.today || s.overdue) ? '<div class="ld-alert">' + icon('clock', 's') + (s.today ? 'Bugun aloqa qilish kerak: <b>' + s.today + ' ta</b>' : '') +
       (s.overdue ? (s.today ? ' · ' : '') + '<span style="color:var(--danger-strong)">Muddati o\'tgan: <b>' + s.overdue + ' ta</b></span>' : '') + '</div>' : '') +
-    '<div class="ldf-grid"><div class="ldf-funnel">' + funnel + '</div><div>' + srcs + '</div></div>';
+    '<div class="ldf-grid"><div class="ldf-funnel">' + funnel + '</div><div>' + srcs + '</div></div>' +
+    (s.sources.length ? '<div class="lds-title" style="margin-top:16px">Kanallar bo\'yicha natija</div>' + ldSourceCards(s) : '');
   $('ldfRange').onclick = e => { const b = e.target.closest('[data-v]'); if (b) { LD.dashRange = b.dataset.v; ldDashDraw(box); } };
   $('ldfGo').onclick = () => goTab('leads');
   box.querySelectorAll('[data-go-leads]').forEach(r => { r.onclick = () => { LD.range = LD.dashRange; goTab('leads'); }; });

@@ -68,6 +68,18 @@ router.get('/leads/stats', adminOnly, async (req, res, next) => {
     const todo = (await q(`SELECT count(*) FILTER (WHERE next_contact < ${TODAY})::int AS overdue,
         count(*) FILTER (WHERE next_contact = ${TODAY})::int AS today
       FROM leads l WHERE l.is_deleted = false AND l.stage NOT IN ('won','lost') AND l.next_contact IS NOT NULL`)).rows[0];
+    // Oxirgi 8 hafta: har hafta qaysi manbadan nechta lead kelgan (davr filtridan mustaqil)
+    const wk = (await q(`SELECT to_char(date_trunc('week', l.created_at AT TIME ZONE '${TZ}'), 'YYYY-MM-DD') AS w, l.source, count(*)::int AS c
+        FROM leads l WHERE l.is_deleted = false AND (l.created_at AT TIME ZONE '${TZ}')::date >= ${TODAY} - 55
+        GROUP BY 1, 2 ORDER BY 1`)).rows;
+    const mondays = (await q(`SELECT to_char(date_trunc('week', ${TODAY})::date - (g * 7), 'YYYY-MM-DD') AS w FROM generate_series(7, 0, -1) g`)).rows.map(r => r.w);
+    const trend = mondays.map(m => { const by = {}; let tot = 0; wk.filter(x => x.w === m).forEach(x => { by[x.source] = x.c; tot += x.c; }); return { w: m, total: tot, by }; });
+    const ops = (await q(`SELECT coalesce(l.assigned_name, 'Biriktirilmagan') AS name, count(*)::int AS c,
+        count(*) FILTER (WHERE l.stage NOT IN ('won','lost'))::int AS active, count(*) FILTER (WHERE l.stage = 'won')::int AS won,
+        count(*) FILTER (WHERE l.stage = 'lost')::int AS lost, coalesce(sum(l.amount_uzs) FILTER (WHERE l.stage = 'won'), 0) AS s
+      FROM leads l WHERE ${w} GROUP BY 1 ORDER BY c DESC`)).rows;
+    const lostWhy = (await q(`SELECT coalesce(nullif(l.lost_reason, ''), 'Sabab ko''rsatilmagan') AS reason, count(*)::int AS c
+      FROM leads l WHERE ${w} AND l.stage = 'lost' GROUP BY 1 ORDER BY c DESC LIMIT 6`)).rows;
     const total = byStage.reduce((a, r) => a + r.c, 0);
     const stages = STAGES.map(st => {
       const r = byStage.find(x => x.stage === st.key);
@@ -81,8 +93,11 @@ router.get('/leads/stats', adminOnly, async (req, res, next) => {
       sources: SOURCES.map(so => {
         const r = bySource.find(x => x.source === so.key);
         const c = r ? r.c : 0, wn = r ? r.won : 0;
-        return { ...so, c, won: wn, s: r ? num(r.s) : 0, conversion: c ? Math.round(wn * 1000 / c) / 10 : 0 };
+        return { ...so, c, won: wn, s: r ? num(r.s) : 0, conversion: c ? Math.round(wn * 1000 / c) / 10 : 0, share: total ? Math.round(c * 1000 / total) / 10 : 0 };
       }).filter(x => x.c > 0).sort((a, b) => b.c - a.c),
+      trend,
+      operators: ops.map(o => ({ name: o.name, c: o.c, active: o.active, won: o.won, lost: o.lost, s: num(o.s), conversion: o.c ? Math.round(o.won * 1000 / o.c) / 10 : 0 })),
+      lost_reasons: lostWhy,
       overdue: todo.overdue, today: todo.today
     });
   } catch (e) { next(e); }
