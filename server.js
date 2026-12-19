@@ -31,6 +31,7 @@ const { initWs } = require('./src/ws');
 
 const app = express();
 app.disable('x-powered-by');
+app.set('trust proxy', 1);   // Railway proksi ortida — haqiqiy IP (limitlar uchun)
 app.set('etag', 'weak');
 
 // Xavfsizlik sarlavhalari (iframe cheklovi yo'q — Telegram Web App ichida ochiladi)
@@ -119,7 +120,9 @@ app.use('/api', (req, res, next) => {
 // Backup o'zining katta JSON limitidan foydalanadi — shuning uchun umumiy parserdan oldin ulanadi
 app.use('/api/backup', backupRoutes);
 
-app.use(express.json({ limit: '25mb' }));
+// Rasm/import yuboradigan yo'llar uchun kattaroq, qolganlari uchun kichik limit (ruxsatsiz katta so'rovlardan himoya)
+app.use(['/api/branding', '/api/make', '/api/products', '/api/staff'], express.json({ limit: '12mb' }));
+app.use(express.json({ limit: '1mb' }));
 
 app.use('/api/auth', authRoutes);
 app.use('/api/products', productRoutes);

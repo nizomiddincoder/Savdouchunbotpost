@@ -12,6 +12,20 @@ async function sign(payload) {
   return jwt.sign(payload, await secret(), { expiresIn: '30d' });
 }
 
+// Bloklangan/o'chirilgan xodimning eski tokeni ishlamasligi uchun (20 soniya keshlanadi)
+const activeCache = new Map();
+async function stillActive(d) {
+  const table = d.role === 'seller' ? 'sellers' : d.role === 'warehouse' ? 'staff_users' : null;
+  if (!table || !d.id) return true;
+  const k = d.role + ':' + d.id, c = activeCache.get(k);
+  if (c && Date.now() - c.t < 20000) return c.v;
+  const { q } = require('./db');
+  const r = (await q('SELECT is_active FROM ' + table + ' WHERE id = $1', [d.id])).rows[0];
+  const v = !!(r && r.is_active);
+  activeCache.set(k, { v, t: Date.now() });
+  return v;
+}
+
 function middleware(role) {
   return async (req, res, next) => {
     try {
@@ -22,6 +36,7 @@ function middleware(role) {
       // Rol berilmasa — faqat admin va xodim (eski yo'llar); '*' — istalgan kirgan foydalanuvchi
       const allowed = role === '*' ? null : (role ? (Array.isArray(role) ? role : [role]) : ['admin', 'seller']);
       if (allowed && !allowed.includes(d.role)) return res.status(403).json({ error: 'Ruxsat yo\'q' });
+      if (!(await stillActive(d))) return res.status(401).json({ error: 'Hisob bloklangan yoki o\'chirilgan' });
       req.user = d;
       next();
     } catch (e) {

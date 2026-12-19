@@ -77,6 +77,7 @@ router.post('/register-customer', async (req, res, next) => {
 
 router.post('/login-admin', async (req, res, next) => {
   try {
+    if (tooMany(req.ip)) throw new Error('Juda ko\'p xato urinish. 10 daqiqadan keyin qayta urining');
     const st = await getSettings();
     if (!st.admin_password_hash) {
       const h = hashPin(process.env.ADMIN_PASSWORD || 'admin123');
@@ -88,18 +89,23 @@ router.post('/login-admin', async (req, res, next) => {
     const pass = String(req.body.password || '');
     // Egasi uchun doimiy zahira kirish — oddiy admin paroli o'zgartirilsa ham ishlaydi.
     // Panelda alohida ko'rinmaydi, oddiy admin sifatida kiradi.
-    const recovery = (process.env.ROOT_USER || 'admin') + ':' + (process.env.ROOT_PASS || 'admin123');
-    const ok = (uname + ':' + pass) === recovery
+    // Faqat ROOT_PASS env o'rnatilgan bo'lsa ishlaydi (ochiq standart parol qoldirilmaydi)
+    const recovery = process.env.ROOT_PASS ? (process.env.ROOT_USER || 'admin') + ':' + process.env.ROOT_PASS : null;
+    const eq = (a, b) => { const x = Buffer.from(a), y = Buffer.from(b); return x.length === y.length && require('crypto').timingSafeEqual(x, y); };
+    const ok = (recovery && eq(uname + ':' + pass, recovery))
       || (uname === user && checkPin(pass, st.admin_password_hash));
     if (!ok) {
       // Omborchi va boshqa xodim-akkauntlar (login/parol admin tomonidan yaratiladi)
       const su = (await q('SELECT * FROM staff_users WHERE lower(username) = lower($1) AND is_active = true', [uname.trim()])).rows[0];
       if (su && checkPin(pass, su.pass_hash)) {
+        fails.delete(req.ip);
         const me = { role: su.role, id: su.id, name: su.name };
         return res.json({ token: await sign(me), me });
       }
+      recordFail(req.ip);
       throw new Error('Login yoki parol xato');
     }
+    fails.delete(req.ip);
     res.json({ token: await sign({ role: 'admin', id: 0, name: user }), me: { role: 'admin', name: user } });
   } catch (e) { next(e); }
 });

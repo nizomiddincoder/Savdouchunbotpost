@@ -26,11 +26,11 @@ function sendConfig(ws) {
 }
 
 function initWs(server) {
-  const token = process.env.AGENT_TOKEN || 'savdo-agent-token';
+  const token = process.env.AGENT_TOKEN || (process.env.NODE_ENV === 'production' ? null : 'savdo-agent-token');
   const wss = new WebSocketServer({ server, path: '/ws' });
   wss.on('connection', (ws, req) => {
     const t = new URL(req.url, 'http://localhost').searchParams.get('token');
-    if (t !== token) return ws.close(4001, 'token xato');
+    if (!token || t !== token) return ws.close(4001, 'token xato');
     clients.add(ws);
     ws.isAlive = true;
     ws.on('pong', () => { ws.isAlive = true; });
