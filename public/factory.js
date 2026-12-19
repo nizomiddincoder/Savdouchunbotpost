@@ -29,7 +29,8 @@ function fInit() {
   const at = k => ADMIN_TABS.findIndex(t => t[0] === k);
   ADMIN_TABS.splice(at('products') + 1, 0,
     ['materials', 'Xomashyo', 'database', '#14B8A6'],
-    ['dealers', 'Dilerlar', 'store', '#6366F1']);
+    ['dealers', 'Dilerlar', 'store', '#6366F1'],
+    ['expenses', 'Chiqimlar', 'wallet', '#F97316']);
 }
 
 const fCopy = async (text, msg) => {
@@ -77,11 +78,12 @@ async function fDashExtra(el) {
     holder.innerHTML =
       '<div class="panel" style="margin-bottom:14px">' +
       '<div class="p-head"><div class="p-head-l"><span class="ttl-ic">' + icon('wallet') + '</span><div><div class="p-title">Moliyaviy natija</div>' +
-      '<div class="p-sub">Kirim — sotuvlar; chiqim — xomashyo kirimlari + xodimlarga hisoblangan oylik</div></div></div>' +
-      '<div class="seg" id="finSeg">' + Object.keys(lbl).map(k => '<button data-p="' + k + '" class="' + (k === F_PERIOD ? 'on' : '') + '">' + lbl[k] + '</button>').join('') + '</div></div>' +
+      '<div class="p-sub">Kirim — sotuvlar; chiqim — xomashyo + xodim oyligi + boshqa chiqimlar</div></div></div>' +
+      '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><button class="btn sm" id="finAddExp">' + icon('plus', 's') + "Chiqim qo'shish</button>" +
+      '<div class="seg" id="finSeg">' + Object.keys(lbl).map(k => '<button data-p="' + k + '" class="' + (k === F_PERIOD ? 'on' : '') + '">' + lbl[k] + '</button>').join('') + '</div></div></div>' +
       '<div class="stat-cards" style="margin-top:6px">' +
       '<div class="scard fin-card" data-kind="income" tabindex="0" role="button" aria-label="Kirim tafsilotlari"><div class="sc-l">Umumiy kirim <span class="fin-more">Batafsil ›</span></div><div class="sc-v num" style="color:var(--success-strong)">' + fmt(d.income) + '</div><div class="sc-s">so\'m · ' + d.sales_count + ' ta savdo</div></div>' +
-      '<div class="scard fin-card" data-kind="expense" tabindex="0" role="button" aria-label="Chiqim tafsilotlari"><div class="sc-l">Umumiy chiqim <span class="fin-more">Batafsil ›</span></div><div class="sc-v num" style="color:var(--danger-strong)">' + fmt(d.expense) + '</div><div class="sc-s">so\'m · xomashyo ' + fmtShort(d.expense_materials) + ' + oylik ' + fmtShort(d.expense_salary) + '</div></div>' +
+      '<div class="scard fin-card" data-kind="expense" tabindex="0" role="button" aria-label="Chiqim tafsilotlari"><div class="sc-l">Umumiy chiqim <span class="fin-more">Batafsil ›</span></div><div class="sc-v num" style="color:var(--danger-strong)">' + fmt(d.expense) + '</div><div class="sc-s">so\'m · xomashyo ' + fmtShort(d.expense_materials) + ' + oylik ' + fmtShort(d.expense_salary) + ' + boshqa ' + fmtShort(d.expense_other) + '</div></div>' +
       '<div class="scard fin-card" data-kind="profit" tabindex="0" role="button" aria-label="Foyda tafsilotlari"><div class="sc-l">Sof foyda <span class="fin-more">Batafsil ›</span></div><div class="sc-v num" style="color:' + profitColor + '">' + fmt(d.profit) + '</div><div class="sc-s">so\'m</div></div>' +
       '</div>' +
       '<div class="muted sm" style="margin-top:10px;display:flex;gap:18px;flex-wrap:wrap">' +
@@ -89,6 +91,7 @@ async function fDashExtra(el) {
       '<span>Dilerlarga qarz: <b>' + money(d.dealers_debt) + '</b></span>' +
       (d.pending_pricing ? '<a href="#" id="finPend" style="color:var(--warning-strong);font-weight:700">⚠ ' + d.pending_pricing + ' ta kirimga narx kiriting →</a>' : '') +
       '</div></div>';
+    $('finAddExp').onclick = async () => { if (await fExpAdd()) draw(); };
     $('finSeg').onclick = e => { const b = e.target.closest('[data-p]'); if (b) { F_PERIOD = b.dataset.p; draw(); } };
     holder.querySelectorAll('.fin-card').forEach(c => {
       c.onclick = () => fFinDetail(c.dataset.kind, d);
@@ -124,12 +127,15 @@ async function fFinDetail(kind, sum) {
     title = 'Umumiy chiqim';
     body = '<div class="stat-cards"><div class="scard"><div class="sc-l">Jami chiqim</div><div class="sc-v num" style="color:' + bad + '">' + fmt(sum.expense) + '</div><div class="sc-s">so\'m</div></div>' +
       '<div class="scard"><div class="sc-l">Xomashyo</div><div class="sc-v num">' + fmt(sum.expense_materials) + '</div><div class="sc-s">' + d.receipts.length + ' ta kirim</div></div>' +
-      '<div class="scard"><div class="sc-l">Xodim oyliklari</div><div class="sc-v num">' + fmt(sum.expense_salary) + '</div><div class="sc-s">' + d.salaries.length + ' ta yozuv</div></div></div>' +
+      '<div class="scard"><div class="sc-l">Xodim oyliklari</div><div class="sc-v num">' + fmt(sum.expense_salary) + '</div><div class="sc-s">' + d.salaries.length + ' ta yozuv</div></div>' +
+      '<div class="scard"><div class="sc-l">Boshqa chiqimlar</div><div class="sc-v num">' + fmt(sum.expense_other) + '</div><div class="sc-s">' + d.others.length + ' ta yozuv</div></div></div>' +
       block('Xomashyo kirimlari', d.receipts.length + ' ta kirim', sum.expense_materials, bad,
         d.receipts.map(r => row('<b>#' + r.id + '</b> · ' + esc(r.dealer), '<b class="num">' + fmt(r.total) + '</b>',
           r.t + ' · ' + r.items.map(i => esc(i.name) + ' ' + fq(i.qty) + ' ' + esc(i.unit) + ' × ' + fmt(i.unit_price)).join(', '))).join('') || '<div class="empty">Kirim yo\'q</div>') +
       block('Xodim oyliklari', d.salaries.length + ' ta yozuv', sum.expense_salary, bad,
-        d.salaries.map(s => row('<b>' + esc(s.name) + '</b>', '<b class="num">' + fmt(s.amount) + '</b>', s.t + (s.note ? ' · ' + esc(s.note) : ''))).join('') || '<div class="empty">Oylik yozilmagan</div>');
+        d.salaries.map(s => row('<b>' + esc(s.name) + '</b>', '<b class="num">' + fmt(s.amount) + '</b>', s.t + (s.note ? ' · ' + esc(s.note) : ''))).join('') || '<div class="empty">Oylik yozilmagan</div>') +
+      block('Boshqa chiqimlar', d.others.length + ' ta yozuv', sum.expense_other, bad,
+        d.others.map(s => row('<b>' + esc(s.category) + '</b>', '<b class="num">' + fmt(s.amount) + '</b>', s.t + (s.note ? ' · ' + esc(s.note) : ''))).join('') || '<div class="empty">Chiqim yozilmagan</div>');
   } else {
     title = 'Sof foyda';
     const pc = sum.profit >= 0 ? ok : bad;
@@ -138,19 +144,81 @@ async function fFinDetail(kind, sum) {
       row('Umumiy kirim (savdolar)', '<b class="num" style="color:' + ok + '">+ ' + fmt(sum.income) + '</b>', sum.sales_count + ' ta savdo') +
       row('Xomashyo kirimlari', '<b class="num" style="color:' + bad + '">− ' + fmt(sum.expense_materials) + '</b>', d.receipts.length + ' ta kirim') +
       row('Xodimlarga hisoblangan oylik', '<b class="num" style="color:' + bad + '">− ' + fmt(sum.expense_salary) + '</b>', d.salaries.length + ' ta yozuv') +
+      row('Boshqa chiqimlar (ijara, elektr...)', '<b class="num" style="color:' + bad + '">− ' + fmt(sum.expense_other) + '</b>', d.others.length + ' ta yozuv') +
       row('<b>Sof foyda</b>', '<b class="num" style="color:' + pc + '">' + fmt(sum.profit) + ' so\'m</b>', sum.income > 0 ? 'Rentabellik: ' + Math.round(sum.profit / sum.income * 1000) / 10 + '%' : '')) +
-      block('Mahsulotlar bo\'yicha foyda', d.products.length + ' ta mahsulot · sotuv − retsept tannarxi', gross, gross >= 0 ? ok : bad,
+      block('Mahsulotlar bo\'yicha foyda', d.products.length + ' ta mahsulot · sotuv − to\'liq tannarx (xomashyo + chiqim ulushi)', gross, gross >= 0 ? ok : bad,
         '<table class="table"><thead><tr><th>Mahsulot</th><th class="r">Sotildi</th><th class="r">Tushum</th><th class="r">Tannarx</th><th class="r">Foyda</th></tr></thead><tbody>' +
         (d.products.map(p => '<tr><td><b>' + esc(p.name) + '</b></td><td class="r num">' + fq(p.qty) + '</td><td class="r num">' + fmt(p.revenue) + '</td>' +
           '<td class="r num">' + (p.cost == null ? '<span class="muted">retsept yo\'q</span>' : fmt(p.cost)) + '</td>' +
           '<td class="r num">' + (p.gross == null ? '—' : '<b style="color:' + (p.gross >= 0 ? ok : bad) + '">' + fmt(p.gross) + '</b>') + '</td></tr>').join('')
           || '<tr><td colspan="5"><div class="empty">Savdo yo\'q</div></td></tr>') + '</tbody></table>' +
-        '<div class="muted sm" style="margin:8px 0">Mahsulot foydasi faqat xomashyo tannarxini hisobga oladi (oylik va boshqa chiqimlarsiz), shuning uchun sof foydadan katta.</div>');
+        '<div class="muted sm" style="margin:8px 0">Mahsulot foydasi xomashyo va umumiy chiqim ulushini hisobga oladi, lekin xodim oyligisiz.</div>');
   }
   openModal('<h3>' + esc(title) + ' <span class="muted sm">· ' + lbl + '</span></h3>' + body +
     '<div class="modal-btns"><button class="btn ghost" id="finClose">Yopish</button></div>', true);
   $('finClose').onclick = closeModal;
 }
+
+/* ==========================================================
+   CHIQIMLAR: umumiy chiqimlar + tannarxga taqsimlash (B usuli)
+   ========================================================== */
+const EXP_CATS = ['Ijara', 'Elektr', 'Gaz', 'Suv', 'Transport', "Ta'mirlash", 'Reklama', 'Soliq', 'Boshqa'];
+let F_EXP_MONTH = '';
+
+// Chiqim qo'shish oynasi (Boshqaruv va Chiqimlar bo'limidan chaqiriladi). Saqlansa true qaytaradi
+async function fExpAdd() {
+  const v = await fPrompt("Chiqim qo'shish", [
+    { label: 'Turi', type: 'select', options: EXP_CATS.map(c => [c, c]), value: 'Ijara' },
+    { label: "Summa (so'm)", num: true, placeholder: 'masalan: 1500000' },
+    { label: 'Sana', type: 'date', value: todayStr() },
+    { label: 'Izoh (ixtiyoriy)', placeholder: 'masalan: dekabr oyi ijarasi' },
+    { label: "Tannarxga qo'shilsinmi?", type: 'select', options: [['1', "Ha — mahsulot tannarxiga taqsimlansin"], ['0', "Yo'q — faqat umumiy chiqim"]], value: '1' }
+  ], 'Saqlash');
+  if (!v) return false;
+  try {
+    await api('/expenses', { method: 'POST', body: { category: v[0], amount: fnum(v[1]), date: v[2], note: v[3], in_cost: v[4] === '1' } });
+    toast("Chiqim qo'shildi", true); return true;
+  } catch (e) { toast(e.message); return false; }
+}
+
+FTABS.expenses = async function (el) {
+  const d = await api('/expenses' + (F_EXP_MONTH ? '?month=' + F_EXP_MONTH : ''));
+  F_EXP_MONTH = d.month;
+  const r = d.rate;
+  const pctTxt = r.pct ? '+' + String(r.pct).replace('.', ',') + '%' : '0%';
+  el.innerHTML = pageHead('Chiqimlar', "Ijara, elektr, transport va boshqa umumiy chiqimlar mahsulot tannarxiga xomashyo qiymatiga mutanosib taqsimlanadi",
+    '<button class="btn" id="exAdd">' + icon('plus', 's') + "Chiqim qo'shish</button>") +
+    '<div class="panel" style="margin-bottom:14px"><div class="p-head"><div class="p-head-l"><span class="ttl-ic">' + icon('wallet') + '</span><div>' +
+    '<div class="p-title">Tannarxga taqsimlash</div>' +
+    '<div class="p-sub">Hozirgi qo\'shimcha: har bir mahsulot xomashyo tannarxiga <b>' + pctTxt + '</b> qo\'shiladi</div></div></div></div>' +
+    '<div class="muted sm" style="margin:2px 0 10px">Dastur yangi ishga tushganda hisob 0 dan boshlanmasin deb, <b>o\'tgan oy taxmini</b>ni kiriting. ' +
+    'Oy o\'tgan sari haqiqiy chiqim va ishlab chiqarish taxmin o\'rnini egallaydi (hozir taxmin vazni: ' + Math.round(r.weight * 100) + '%).</div>' +
+    '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px;align-items:end">' +
+    '<label class="auth-lbl">O\'tgan oydagi umumiy chiqim (so\'m)<input class="inp" id="exBO" inputmode="numeric" value="' + (r.base_overhead || '') + '" placeholder="masalan: 10000000"></label>' +
+    '<label class="auth-lbl">O\'tgan oy ishlab chiqarilgan mahsulotning xomashyo qiymati (so\'m)<input class="inp" id="exBV" inputmode="numeric" value="' + (r.base_prod_value || '') + '" placeholder="masalan: 50000000"></label>' +
+    '<button class="btn" id="exBS">Saqlash</button></div>' +
+    '<div class="muted sm" style="margin-top:10px">Misol: chiqim 10 mln, ishlab chiqarilgan xomashyo 50 mln bo\'lsa, har bir mahsulotga xomashyo tannarxining 20% i qo\'shiladi. ' +
+    'Bu oy: chiqim ' + money(r.actual_overhead) + ', ishlab chiqarilgan xomashyo ' + money(r.actual_prod_value) + '.</div></div>' +
+    '<div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:12px"><input class="inp" type="month" id="exMonth" value="' + d.month + '" style="max-width:190px">' +
+    '<span class="muted sm">Jami: <b>' + money(d.total) + '</b> · tannarxga kiradi: <b>' + money(d.in_cost_total) + '</b></span></div>' +
+    (d.by_category.length ? '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">' +
+      d.by_category.map(c => '<span class="badge b-info nodot">' + esc(c.k) + ': <b>' + fmt(c.v) + '</b></span>').join('') + '</div>' : '') +
+    (d.items.length ? '<div class="table-wrap"><table class="table"><thead><tr><th>Sana</th><th>Turi</th><th>Izoh</th><th class="r">Summa</th><th>Tannarxda</th><th></th></tr></thead><tbody>' +
+      d.items.map(x => '<tr><td class="sm">' + esc(x.date) + '</td><td><b>' + esc(x.category) + '</b></td><td class="muted sm">' + esc(x.note) + '</td>' +
+        '<td class="r num"><b>' + fmt(x.amount) + '</b></td><td>' + (x.in_cost ? '<span class="badge b-ok">Ha</span>' : '<span class="badge b-warn">Yo\'q</span>') + '</td>' +
+        '<td><button class="icon-btn sm flat danger" data-xdel="' + x.id + '" aria-label="O\'chirish">' + icon('trash', 's') + '</button></td></tr>').join('') +
+      '</tbody></table></div>' : '<div class="empty">' + icon('wallet') + 'Bu oy chiqim yozilmagan. «Chiqim qo\'shish» tugmasini bosing.</div>');
+  $('exAdd').onclick = async () => { if (await fExpAdd()) FTABS.expenses(el); };
+  $('exMonth').onchange = e => { F_EXP_MONTH = e.target.value; FTABS.expenses(el); };
+  $('exBS').onclick = async () => {
+    try { await api('/expenses/baseline', { method: 'PUT', body: { overhead: fnum($('exBO').value), prod_value: fnum($('exBV').value) } }); toast('Saqlandi', true); FTABS.expenses(el); }
+    catch (e) { toast(e.message); }
+  };
+  el.querySelectorAll('[data-xdel]').forEach(b => b.onclick = async () => {
+    if (!(await askModal("Chiqim o'chirilsinmi?", { okText: "O'chirish" }))) return;
+    try { await api('/expenses/' + b.dataset.xdel, { method: 'DELETE' }); FTABS.expenses(el); } catch (e) { toast(e.message); }
+  });
+};
 
 /* ==========================================================
    XOMASHYO + KIRIMLAR
@@ -486,7 +554,7 @@ FTABS.make = async function (el) {
     (d.products.length ? '<div class="table-wrap"><table class="table"><thead><tr><th>Mahsulot</th><th>Tarkibi</th><th class="r">Tannarx</th><th class="r">Sotuv narxi</th><th class="r">Foyda</th><th></th></tr></thead><tbody>' +
       d.products.map(p => '<tr><td><b>' + esc(p.name) + '</b></td>' +
         '<td class="muted sm">' + (p.has_recipe ? p.items.map(i => esc(i.name) + ' ' + fq(i.qty) + ' ' + esc(i.unit)).join(', ') : '<span class="badge b-warn nodot">retsept yo\'q</span>') + '</td>' +
-        '<td class="r num">' + (p.has_recipe ? '<b>' + fmt(p.cost) + '</b>' + (p.missing_price ? ' <span title="Ba\'zi xomashyo narxi kiritilmagan" style="color:var(--warning-strong)">⚠</span>' : '') : '—') + '</td>' +
+        '<td class="r num">' + (p.has_recipe ? '<b>' + fmt(p.full_cost) + '</b>' + '<div class="sub muted">xomashyo ' + fmt(p.cost) + ' + chiqim ' + fmt(p.overhead) + '</div>' + (p.missing_price ? ' <span title="Ba\'zi xomashyo narxi kiritilmagan" style="color:var(--warning-strong)">⚠</span>' : '') : '—') + '</td>' +
         '<td class="r num">' + fmt(p.sell_uzs) + '</td>' +
         '<td class="r num">' + (p.has_recipe ? '<b style="color:' + (p.profit >= 0 ? 'var(--success-strong)' : 'var(--danger-strong)') + '">' + fmt(p.profit) + '</b><div class="sub muted">' + p.margin + '%</div>' : '—') + '</td>' +
         '<td><button class="icon-btn sm flat" data-edit="' + p.id + '" aria-label="Tahrirlash">' + icon('edit', 's') + '</button></td></tr>').join('') +
@@ -509,6 +577,8 @@ async function fProductOpen(id) {
 async function fProductForm(p) {
   let mats;
   try { mats = (await api('/materials')).materials; } catch (e) { return toast(e.message); }
+  let ohPct = 0;
+  try { ohPct = (await api('/expenses')).rate.pct || 0; } catch (e) { /* chiqim ulushi yo'q */ }
   const st = { id: p ? p.id : null, image: null, currency: p && p.currency ? p.currency : 'UZS',
     rows: p && p.items.length ? p.items.map(i => ({ material_id: String(i.material_id), qty: String(i.qty_input), unit: i.unit_input, loss: i.loss_pct ? String(i.loss_pct) : '' })) : [{ material_id: '', qty: '', unit: '', loss: '' }] };
   const mat = id => mats.find(x => x.id === +id);
@@ -523,9 +593,11 @@ async function fProductForm(p) {
   const calc = () => {
     const out = outQty(), b = Math.round(batchCost()), one = Math.round(b / out), s = Math.round(sellUzs());
     $('pfBatch').textContent = fmt(b);
-    $('pfCost').textContent = fmt(one);
-    $('pfProfit').textContent = fmt(s - one);
-    $('pfProfit').style.color = s - one >= 0 ? 'var(--success-strong)' : 'var(--danger-strong)';
+    const oh = Math.round(one * ohPct / 100), full = one + oh;
+    $('pfCost').textContent = fmt(full);
+    $('pfCostSub').textContent = ohPct ? 'xomashyo ' + fmt(one) + ' + chiqim ' + fmt(oh) + ' (' + String(ohPct).replace('.', ',') + '%)' : '';
+    $('pfProfit').textContent = fmt(s - full);
+    $('pfProfit').style.color = s - full >= 0 ? 'var(--success-strong)' : 'var(--danger-strong)';
     $('pfWarn').hidden = !missing();
     $('pfOutTxt').textContent = out === 1 ? '1 dona' : fq(out) + ' dona';
     st.rows.forEach((r, i) => {
@@ -566,7 +638,7 @@ async function fProductForm(p) {
     '<select class="inp" id="pfCur" style="width:84px"><option value="UZS"' + (st.currency === 'UZS' ? ' selected' : '') + '>so\'m</option><option value="USD"' + (st.currency === 'USD' ? ' selected' : '') + '>USD</option></select></span></label></div>' +
     '<div class="muted sm" style="margin-top:6px">Poterya % — xomashyoning shuncha qismi yo\'qoladi (to\'kiladi, kuyadi), shuning uchun shuncha ko\'proq sarflanadi. Hisob: miqdor × (1 + poterya%).</div>' +
     '<div class="stat-cards" style="margin-top:12px"><div class="scard"><div class="sc-l">Partiya xomashyosi</div><div class="sc-v num" id="pfBatch">0</div><div class="sc-s" id="pfOutTxt"></div></div>' +
-    '<div class="scard"><div class="sc-l">Tannarx (1 dona)</div><div class="sc-v num" id="pfCost">0</div></div>' +
+    '<div class="scard"><div class="sc-l">Tannarx (1 dona)</div><div class="sc-v num" id="pfCost">0</div><div class="sc-s" id="pfCostSub"></div></div>' +
     '<div class="scard"><div class="sc-l">Foyda (1 dona)</div><div class="sc-v num" id="pfProfit">0</div></div></div>' +
     '<div class="modal-btns"><button class="btn ghost" id="pfNo">Bekor qilish</button><button class="btn" id="pfYes">Saqlash</button></div>', true);
   drawRows();

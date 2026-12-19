@@ -102,6 +102,21 @@ async function initDb() {
   await q(`ALTER TABLE sale_items ADD COLUMN IF NOT EXISTS orig_qty INT`);
   await q(`ALTER TABLE sales ADD COLUMN IF NOT EXISTS due_date DATE`);
   await q(`ALTER TABLE settings ADD COLUMN IF NOT EXISTS demo_seeded BOOLEAN NOT NULL DEFAULT false`);
+  // Umumiy chiqimlar (ijara, elektr, transport...) va ularni tannarxga taqsimlash uchun boshlang'ich taxmin
+  await q(`ALTER TABLE settings ADD COLUMN IF NOT EXISTS base_overhead BIGINT NOT NULL DEFAULT 0`);
+  await q(`ALTER TABLE settings ADD COLUMN IF NOT EXISTS base_prod_value BIGINT NOT NULL DEFAULT 0`);
+  await q(`
+    CREATE TABLE IF NOT EXISTS expenses (
+      id SERIAL PRIMARY KEY,
+      category TEXT NOT NULL DEFAULT 'Boshqa',
+      amount_uzs BIGINT NOT NULL,
+      note TEXT,
+      spent_on DATE NOT NULL DEFAULT CURRENT_DATE,
+      in_cost BOOLEAN NOT NULL DEFAULT true,
+      by_name TEXT,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    )`);
+  await q(`CREATE INDEX IF NOT EXISTS expenses_date_idx ON expenses (spent_on)`);
   // Leadlar va sotuv voronkasi
   await q(`
     CREATE TABLE IF NOT EXISTS leads (

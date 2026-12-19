@@ -1931,7 +1931,7 @@ async function renderProductsTab(el) {
       '<td class="r num">' + (p.currency === 'USD' ? '$' + fmtUsd(p.price) : fmt(p.price)) + '</td>' +
       '<td><span class="badge b-neu nodot">' + p.currency + '</span></td>' +
       '<td class="r num"><b>' + fmt(p.price_uzs) + '</b></td>' +
-      '<td class="r num">' + (rec[p.id] && rec[p.id].has_recipe ? fmt(rec[p.id].cost) : '<span class="muted">—</span>') + '</td>' +
+      '<td class="r num">' + (rec[p.id] && rec[p.id].has_recipe ? fmt(rec[p.id].full_cost) + '<div class="sub muted" title="Xomashyo + umumiy chiqim ulushi">' + fmt(rec[p.id].cost) + ' + ' + fmt(rec[p.id].overhead) + '</div>' : '<span class="muted">—</span>') + '</td>' +
       '<td class="r num">' + (rec[p.id] && rec[p.id].has_recipe ? '<b style="color:var(--' + (rec[p.id].profit >= 0 ? 'success' : 'danger') + '-strong)">' + fmt(rec[p.id].profit) + '</b>' : '<span class="muted">—</span>') + '</td>' +
       '<td class="r num">' + (p.stock == null ? '<span class="muted">—</span>' : '<span class="badge ' + (p.stock <= 0 ? 'b-no' : p.stock <= 5 ? 'b-warn' : 'b-ok') + ' nodot">' + fmtQ(p.stock) + '</span>') + '</td>' +
       '<td class="muted">' + esc(p.created_by || 'Admin') + '</td>' +

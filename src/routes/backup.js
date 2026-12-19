@@ -20,7 +20,7 @@ const TABLES = [
   { name: 'customer_payments', columns: ['id', 'customer_id', 'amount_uzs', 'kind', 'note', 'by_name', 'debt_after_uzs', 'created_at'] },
   { name: 'employee_tx', columns: ['id', 'seller_id', 'type', 'amount_uzs', 'orig_amount', 'currency', 'usd_rate', 'note', 'by_name', 'created_at'] },
   { name: 'invites', columns: ['id', 'token', 'name', 'phone', 'salary_amount', 'salary_currency', 'created_by', 'used_by', 'used_at', 'expires_at', 'created_at'] },
-  { name: 'settings', columns: ['id', 'shop_name', 'shop_phone', 'usd_rate', 'jwt_secret', 'admin_password_hash', 'phone_1', 'phone_2', 'receipt_title', 'printer_mode', 'printer_host', 'printer_port', 'printer_share', 'printer_name', 'admin_tg_chat_id', 'attendance_token', 'work_hours_per_day', 'work_days_per_month', 'demo_seeded'], single: true },
+  { name: 'settings', columns: ['id', 'shop_name', 'shop_phone', 'usd_rate', 'jwt_secret', 'admin_password_hash', 'phone_1', 'phone_2', 'receipt_title', 'printer_mode', 'printer_host', 'printer_port', 'printer_share', 'printer_name', 'admin_tg_chat_id', 'attendance_token', 'work_hours_per_day', 'work_days_per_month', 'demo_seeded', 'base_overhead', 'base_prod_value'], single: true },
   { name: 'branding', columns: ['id', 'logo', 'logo_mime', 'avatar', 'avatar_mime', 'v', 'admin_name'], binary: ['logo', 'avatar'] },
   { name: 'staff_users', columns: ['id', 'name', 'username', 'pass_hash', 'role', 'is_active', 'created_at'] },
   { name: 'dealers', columns: ['id', 'name', 'phone', 'tg_token', 'tg_chat_id', 'is_deleted', 'created_at', 'source'] },
@@ -33,7 +33,8 @@ const TABLES = [
   { name: 'material_usage', columns: ['id', 'material_id', 'batch_id', 'qty', 'kind', 'note', 'by_name', 'created_at'] },
   { name: 'attendance', columns: ['id', 'seller_id', 'work_date', 'check_in', 'check_out'] },
   { name: 'leads', columns: ['id', 'name', 'phone', 'source', 'stage', 'note', 'amount_uzs', 'assigned_name', 'next_contact', 'customer_id', 'lost_reason', 'is_deleted', 'created_at', 'updated_at', 'closed_at'] },
-  { name: 'lead_log', columns: ['id', 'lead_id', 'from_stage', 'to_stage', 'by_name', 'created_at'] }
+  { name: 'lead_log', columns: ['id', 'lead_id', 'from_stage', 'to_stage', 'by_name', 'created_at'] },
+  { name: 'expenses', columns: ['id', 'category', 'amount_uzs', 'note', 'spent_on', 'in_cost', 'by_name', 'created_at'] }
 ];
 
 const DATA_TABLES = TABLES.filter(t => !t.single);
@@ -113,7 +114,7 @@ router.post('/import', adminOnly, async (req, res, next) => {
 
     // Barcha ma'lumot jadvallari tozalanadi (tranzaksiya ichida — xato bo'lsa hammasi qaytadi)
     await client.query(
-      'TRUNCATE TABLE lead_log, leads, sale_returns, branding, material_usage, production_batches, attendance, product_materials, material_receipt_items, material_receipts, dealer_payments, materials, dealers, staff_users, employee_tx, invites, sale_items, sales, customer_payments, customers, products, sellers RESTART IDENTITY CASCADE');
+      'TRUNCATE TABLE expenses, lead_log, leads, sale_returns, branding, material_usage, production_batches, attendance, product_materials, material_receipt_items, material_receipts, dealer_payments, materials, dealers, staff_users, employee_tx, invites, sale_items, sales, customer_payments, customers, products, sellers RESTART IDENTITY CASCADE');
 
     const imported = {};
     for (const t of DATA_TABLES) {

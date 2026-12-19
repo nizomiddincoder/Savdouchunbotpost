@@ -33,7 +33,7 @@ async function seedDemo(opts = {}) {
     return false;
   }
   if (reset) {
-    await q(`TRUNCATE lead_log, leads, attendance, product_materials, material_receipt_items, material_receipts, dealer_payments, materials, dealers, staff_users,
+    await q(`TRUNCATE expenses, lead_log, leads, attendance, product_materials, material_receipt_items, material_receipts, dealer_payments, materials, dealers, staff_users,
              employee_tx, invites, sale_items, sales, customer_payments, customers, products, sellers RESTART IDENTITY CASCADE`);
   }
 
@@ -231,6 +231,15 @@ async function seedDemo(opts = {}) {
   await require('./seed-leads').seedLeads(q, { rnd, ri, pick, dayAt, ymd, emps });
   // Uzoq vaqtdan beri xarid qilmagan xaridorlar (boshqaruvdagi blok uchun)
   await require('./seed-leads').seedIdleCustomers(q, { rnd, ri, pick, dayAt });
+
+  /* ----- Umumiy chiqimlar: o'tgan oy taxmini + shu oydagi chiqimlar ----- */
+  await q(`UPDATE settings SET base_overhead = 9500000, base_prod_value = 48000000 WHERE id = 1`);
+  const exps = [['Ijara', 4000000, 'Sex ijarasi', 1], ['Elektr', 1350000, 'Elektr energiyasi', 4], ['Gaz', 980000, 'Tabiiy gaz', 5],
+    ['Transport', 1200000, 'Yetkazib berish', 9], ['Suv', 250000, 'Suv', 11], ['Ta\'mirlash', 600000, 'Pech ta\'miri', 14]];
+  for (const [c, a, n, d] of exps) {
+    await q(`INSERT INTO expenses (category, amount_uzs, note, spent_on, in_cost, by_name)
+             VALUES ($1, $2, $3, (now() AT TIME ZONE 'Asia/Tashkent')::date - $4::int, true, 'admin')`, [c, a, n, d]);
+  }
 
   // Natijani chiqaramiz
   const f = (await q(`SELECT

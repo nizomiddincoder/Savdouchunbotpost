@@ -8,6 +8,7 @@ const { middleware, hashPin } = require('../auth');
 const bot = require('../bot');
 const { monthAccrual } = require('../attendance');
 const { buildQrPdf } = require('../qrpdf');
+const { overheadRate } = require('../overhead');
 
 const adminOnly = middleware('admin');
 const adminOrWh = middleware(['admin', 'warehouse']);
@@ -438,6 +439,7 @@ async function loadRecipes(productId) {
     FROM products p WHERE p.is_deleted = false ${productId ? 'AND p.id = $1' : ''} ORDER BY p.created_at DESC`, productId ? [productId] : []);
   const st = await getSettings();
   const rate = num(st.usd_rate);
+  const oh = await overheadRate();
   return rows.map(r => {
     const items = (r.items || []).map(i => ({
       material_id: i.material_id, name: i.name, unit: i.unit, qty: num(i.qty),
@@ -447,10 +449,13 @@ async function loadRecipes(productId) {
     }));
     const sell = r.currency === 'USD' ? Math.round(num(r.price) * rate) : Math.round(num(r.price));
     const cost = items.reduce((a, i) => a + (i.cost || 0), 0);
+    // Umumiy chiqim ulushi (B usuli): xomashyo tannarxiga mutanosib
+    const overhead = Math.round(cost * oh.k), full = cost + overhead;
     return {
-      id: r.id, name: r.name, price: num(r.price), currency: r.currency, has_image: r.has_image, sell_uzs: sell, items, cost, output_qty: num(r.recipe_output) || 1,
+      id: r.id, name: r.name, price: num(r.price), currency: r.currency, has_image: r.has_image, sell_uzs: sell, items, cost, overhead, full_cost: full, overhead_pct: oh.pct,
+      output_qty: num(r.recipe_output) || 1,
       missing_price: items.some(i => i.price == null), has_recipe: items.length > 0,
-      profit: sell - cost, margin: sell > 0 ? Math.round((sell - cost) / sell * 1000) / 10 : 0
+      profit: sell - full, margin: sell > 0 ? Math.round((sell - full) / sell * 1000) / 10 : 0
     };
   });
 }
@@ -747,6 +752,7 @@ router.get('/finance/summary', adminOnly, async (req, res, next) => {
     const period = ['today', 'month', 'all'].includes(req.query.period) ? req.query.period : 'month';
     const cond = col => period === 'today' ? `AND (${col} AT TIME ZONE '${TZ}')::date = ${TODAY}`
       : period === 'month' ? `AND (${col} AT TIME ZONE '${TZ}') >= ${MONTH_START}` : '';
+    const expCond = period === 'today' ? `AND spent_on = ${TODAY}` : period === 'month' ? `AND spent_on >= ${MONTH_START}::date` : '';
     const sales = (await q(`SELECT coalesce(sum(total_uzs), 0) AS s, count(*) AS c FROM sales WHERE is_cancelled = false ${cond('created_at')}`)).rows[0];
     const mats = (await q(`SELECT coalesce(sum(${RECEIPT_TOTAL}), 0) AS s FROM material_receipts r WHERE r.status = 'priced' ${cond('r.created_at')}`)).rows[0];
     const sal = (await q(`SELECT coalesce(sum(amount_uzs), 0) AS s FROM employee_tx WHERE type = 'oylik' ${cond('created_at')}`)).rows[0];
@@ -755,10 +761,11 @@ router.get('/finance/summary', adminOnly, async (req, res, next) => {
         coalesce((SELECT sum(${RECEIPT_TOTAL}) FROM material_receipts r WHERE r.status = 'priced'), 0) -
         coalesce((SELECT sum(amount_uzs) FROM dealer_payments), 0) AS s`)).rows[0];
     const pend = (await q(`SELECT count(*) AS n FROM material_receipts WHERE status = 'pricing'`)).rows[0];
-    const income = num(sales.s), expense = num(mats.s) + num(sal.s);
+    const oth = (await q(`SELECT coalesce(sum(amount_uzs), 0) AS s FROM expenses WHERE true ${expCond}`)).rows[0];
+    const income = num(sales.s), expense = num(mats.s) + num(sal.s) + num(oth.s);
     res.json({
       period, income, sales_count: num(sales.c),
-      expense, expense_materials: num(mats.s), expense_salary: num(sal.s),
+      expense, expense_materials: num(mats.s), expense_salary: num(sal.s), expense_other: num(oth.s),
       profit: income - expense,
       customers_debt: num(debt.s), dealers_debt: num(dealerDebt.s), pending_pricing: num(pend.n)
     });
@@ -787,10 +794,12 @@ router.get('/finance/details', adminOnly, async (req, res, next) => {
       SELECT t.id, s.name, t.amount_uzs, t.note, ${fmtT('t.created_at')} AS t
       FROM employee_tx t JOIN sellers s ON s.id = t.seller_id
       WHERE t.type = 'oylik' ${cond('t.created_at')} ORDER BY t.id DESC LIMIT 200`)).rows;
+    const expCond = period === 'today' ? `AND spent_on = ${TODAY}` : period === 'month' ? `AND spent_on >= ${MONTH_START}::date` : '';
+    const others = (await q(`SELECT id, category, amount_uzs, note, to_char(spent_on, 'DD.MM.YYYY') AS t FROM expenses WHERE true ${expCond} ORDER BY spent_on DESC, id DESC LIMIT 200`)).rows;
     const recipes = new Map((await loadRecipes()).map(p => [p.id, p]));
     const products = sold.map(r => {
       const rc = recipes.get(r.product_id);
-      const unitCost = rc && rc.has_recipe ? rc.cost : null;
+      const unitCost = rc && rc.has_recipe ? rc.full_cost : null;
       return { name: r.name, qty: num(r.qty), revenue: num(r.rev), unit_cost: unitCost,
         cost: unitCost == null ? null : Math.round(unitCost * num(r.qty)),
         gross: unitCost == null ? null : num(r.rev) - Math.round(unitCost * num(r.qty)) };
@@ -802,7 +811,8 @@ router.get('/finance/details', adminOnly, async (req, res, next) => {
       by_method: byMethod.map(r => ({ k: r.k, c: num(r.c), s: num(r.s) })),
       products,
       receipts: receipts.map(r => ({ id: r.id, dealer: r.dealer_name, total: r.total, t: r.t, items: r.items })),
-      salaries: salaries.map(r => ({ id: r.id, name: r.name, amount: num(r.amount_uzs), note: r.note || '', t: r.t }))
+      salaries: salaries.map(r => ({ id: r.id, name: r.name, amount: num(r.amount_uzs), note: r.note || '', t: r.t })),
+      others: others.map(r => ({ id: r.id, category: r.category, amount: num(r.amount_uzs), note: r.note || '', t: r.t }))
     });
   } catch (e) { next(e); }
 });
