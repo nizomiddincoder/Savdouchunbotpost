@@ -25,6 +25,11 @@ const tgLink = prefix => {
   return u ? `https://t.me/${u}?start=${prefix}` : null;
 };
 
+// Bot ulanmagan bo'lsa ham davomat QR/PDF ko'rinishini ko'rsatish uchun (namuna): haqiqiy bot ulangach avtomatik almashadi
+const PREVIEW_BOT = 'davomat_bot';
+const tgLinkPreview = prefix => tgLink(prefix) || `https://t.me/${PREVIEW_BOT}?start=${prefix}`;
+const botNameOrPreview = () => bot.getBotUsername() || PREVIEW_BOT;
+
 router.get('/bot/info', adminOnly, (req, res) => res.json({ username: bot.getBotUsername() || '', has_token: !!process.env.BOT_TOKEN }));
 
 // Admin panelda "narx kutilmoqda" belgisi uchun
@@ -554,10 +559,9 @@ router.delete('/staff/:id', adminOnly, async (req, res, next) => {
 router.get('/attendance/qr', adminOnly, async (req, res, next) => {
   try {
     const st = await getSettings();
-    const urlIn = tgLink('ain_' + st.attendance_token), urlOut = tgLink('aout_' + st.attendance_token);
-    if (!urlIn) return res.json({ url: null, username: '' });
+    const urlIn = tgLinkPreview('ain_' + st.attendance_token), urlOut = tgLinkPreview('aout_' + st.attendance_token);
     const mk = u => QRCode.toString(u, { type: 'svg', margin: 1, width: 280, errorCorrectionLevel: 'M' });
-    res.json({ url: urlIn, username: bot.getBotUsername(),
+    res.json({ url: urlIn, username: botNameOrPreview(), demo: !bot.getBotUsername(),
       in: { url: urlIn, svg: await mk(urlIn) }, out: { url: urlOut, svg: await mk(urlOut) } });
   } catch (e) { next(e); }
 });
@@ -567,9 +571,8 @@ router.get('/attendance/qr.pdf', adminOnly, async (req, res, next) => {
   try {
     const st = await getSettings();
     const isIn = req.query.type !== 'out';
-    const url = tgLink((isIn ? 'ain_' : 'aout_') + st.attendance_token);
-    if (!url) throw new Error('Bot ulanmagan: .env ga BOT_TOKEN (yoki BOT_USERNAME) yozing');
-    const base = { shop: st.shop_name, url, botName: bot.getBotUsername() };
+    const url = tgLinkPreview((isIn ? 'ain_' : 'aout_') + st.attendance_token);
+    const base = { shop: st.shop_name, url, botName: botNameOrPreview() };
     const pdf = await buildQrPdf(isIn
       ? { ...base, title: 'KIRISH', subtitle: 'ISHGA KELDIM', color: '#16A34A', steps: ['Ishga kelganingizda QR kodni telefon kamerasi bilan skanerlang', 'Telegram botida START tugmasini bosing', 'Bot "Ishga keldingiz" deb tasdiqlaydi'] }
       : { ...base, title: 'CHIQISH', subtitle: 'ISHDAN KETDIM', color: '#DC2626', steps: ['Ishdan ketayotganda QR kodni telefon kamerasi bilan skanerlang', 'Telegram botida START tugmasini bosing', 'Bot ishlagan vaqtingizni ko\'rsatadi'] });

@@ -659,7 +659,7 @@ FTABS.attendance = async function (el) {
         '<div class="qr-box" style="width:190px;height:190px;margin:0 auto;background:#fff;border-radius:12px;padding:6px">' + qr[k[0]].svg + '</div>' +
         '<div class="acts" style="justify-content:center;margin-top:12px"><button class="btn" data-qrpdf="' + k[0] + '">' + icon('file', 's') + 'PDF yuklab olish</button>' +
         '<button class="btn ghost" data-qrcopy="' + k[0] + '">' + icon('send', 's') + 'Havola</button></div></div>').join('') +
-      '</div><div class="muted sm" style="margin-top:10px">Bot: @' + esc(qr.username) + ' · «Yangilash» eski QR larni o\'chiradi — yangilarini qayta chop etishingiz kerak.</div>' : noBot) + '</div>' +
+      '</div>' + (qr.demo ? '<div class="ld-alert" style="margin:12px 0 0">' + icon('alert', 's') + '<span><b>Namuna:</b> Telegram bot hali ulanmagan, shuning uchun QR kodlar namunaviy. Serverga <code>BOT_TOKEN</code> yozilgach, QR lar haqiqiy botga o\'tadi — PDF ni shundan keyin qayta yuklab oling.</span></div>' : '') + '<div class="muted sm" style="margin-top:10px">Bot: @' + esc(qr.username) + ' · «Yangilash» eski QR larni o\'chiradi — yangilarini qayta chop etishingiz kerak.</div>' : noBot) + '</div>' +
     '<div class="panel" style="margin-bottom:14px"><div class="p-head"><div class="p-head-l"><span class="ttl-ic">' + icon('users') + '</span><div class="p-title">Kunlik davomat</div></div>' +
     '<input type="date" class="inp" id="attDate" value="' + day.date + '" style="width:auto"></div>' +
     '<table class="table"><thead><tr><th>Xodim</th><th>Bot</th><th>Holati</th><th>Keldi → Ketdi</th><th class="r">Soat</th><th></th></tr></thead><tbody>' +
