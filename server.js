@@ -119,6 +119,8 @@ app.use('/api', (req, res, next) => {
 
 // Backup o'zining katta JSON limitidan foydalanadi — shuning uchun umumiy parserdan oldin ulanadi
 app.use('/api/backup', backupRoutes);
+// Tashqi lead qabul qilish (target reklama, sayt, Meta) — o'z parseri bor
+app.use('/api/hook', require('./src/routes/leadhook'));
 
 // Rasm/import yuboradigan yo'llar uchun kattaroq, qolganlari uchun kichik limit (ruxsatsiz katta so'rovlardan himoya)
 app.use(['/api/branding', '/api/make', '/api/products', '/api/staff'], express.json({ limit: '12mb' }));

@@ -366,6 +366,8 @@ async function initDb() {
   await q(`UPDATE settings SET attendance_token = md5(random()::text || clock_timestamp()::text) WHERE attendance_token IS NULL`);
 
   await q('INSERT INTO settings (id) VALUES (1) ON CONFLICT (id) DO NOTHING');
+  await q('ALTER TABLE settings ADD COLUMN IF NOT EXISTS lead_hook_key TEXT');
+  await q("UPDATE settings SET lead_hook_key = md5(random()::text || clock_timestamp()::text) || md5(clock_timestamp()::text || random()::text) WHERE lead_hook_key IS NULL");
   const st = await getSettings();
   if (!st.jwt_secret && !process.env.JWT_SECRET) {
     await q('UPDATE settings SET jwt_secret = $1 WHERE id = 1', [crypto.randomBytes(32).toString('hex')]);

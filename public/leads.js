@@ -54,7 +54,7 @@ async function ldTab(el) {
   const [d, st] = await Promise.all([api('/leads' + qs), api('/leads/stats?range=' + LD.range)]);
   const kpi = (l, v, c) => '<div class="ld-kpi"><div class="muted sm">' + l + '</div><div class="ld-kv"' + (c ? ' style="color:' + c + '"' : '') + '>' + v + '</div></div>';
   el.innerHTML = pageHead('Leadlar', 'Potentsial mijozlar va sotuv voronkasi',
-      '<button class="btn" id="ldNew">' + icon('plus', 's') + 'Yangi lead</button>') +
+      '<button class="btn ghost" id="ldHook">' + icon('send', 's') + 'Target ulash</button><button class="btn" id="ldNew">' + icon('plus', 's') + 'Yangi lead</button>') +
     '<div class="ld-kpis">' + kpi('Jami lead', st.total) + kpi('Jarayonda', st.active, '#F59E0B') + kpi('100% Zakaz', st.won, '#10B981') +
     kpi('Otkaz', st.lost, '#94A3B8') + kpi('Konversiya', String(st.conversion).replace('.', ',') + '%', 'var(--primary)') + '</div>' +
     ((st.overdue || st.today) ? '<div class="ld-alert">' + icon('clock', 's') + (st.today ? 'Bugun aloqa qilish kerak: <b>' + st.today + ' ta</b>' : '') +
@@ -66,6 +66,21 @@ async function ldTab(el) {
 
   const reload = () => renderTab('leads');
   $('ldNew').onclick = () => ldModal(null, reload);
+  $('ldHook').onclick = async () => {
+    let i; try { i = await api('/hook/info'); } catch (e) { return toast(e.message); }
+    const row = (t, v) => '<div style="margin:10px 0 2px" class="muted sm">' + t + '</div><div style="display:flex;gap:6px"><input class="inp" readonly value="' + esc(v) + '" style="flex:1;min-width:0" onclick="this.select()"><button class="btn ghost sm" data-copy="' + esc(v) + '">Nusxa</button></div>';
+    openModal('<h3>Target (reklama) leadlarini ulash</h3>' +
+      '<div class="muted sm">Reklamadan kelgan odam formani to\'ldirsa, u shu yerda <b>«Yangi»</b> bosqichida avtomatik paydo bo\'ladi va adminga Telegram\'da xabar boradi.</div>' +
+      '<h4 class="sec-t">1-usul — Zapier / Make / Pabbly / sayt formasi (eng oson)</h4>' +
+      '<div class="muted sm">Facebook Lead Ads → «Webhook (POST)» harakatiga quyidagi manzilni qo\'ying. Maydonlar: <b>name</b>, <b>phone</b>, ixtiyoriy <b>campaign</b>, <b>note</b>.</div>' + row('Webhook manzili (POST)', i.webhook_url) +
+      '<h4 class="sec-t">2-usul — Meta (Facebook/Instagram) to\'g\'ridan-to\'g\'ri</h4>' +
+      '<div class="muted sm">Meta Developers → App → Webhooks → Page → <b>leadgen</b>. Quyidagilarni kiriting; Railway Variables\'ga <b>META_PAGE_TOKEN</b> ham qo\'ying' + (i.meta_ready ? ' <span style="color:var(--success-strong)">(qo\'yilgan ✓)</span>' : ' <span style="color:var(--danger-strong)">(hali yo\'q)</span>') + '.</div>' +
+      row('Callback URL', i.meta_url) + row('Verify token', i.meta_verify) +
+      '<div class="modal-btns"><button class="btn ghost" id="hkRot">Kalitni yangilash</button><button class="btn" id="hkOk">Yopish</button></div>', true);
+    $('hkOk').onclick = closeModal;
+    $('hkRot').onclick = async () => { if (!(await askModal('Eski manzil ishlamay qoladi. Kalit yangilansinmi?', { okText: 'Yangilash' }))) return; await api('/hook/rotate', { method: 'POST' }); closeModal(); toast('Kalit yangilandi', true); };
+    document.querySelectorAll('[data-copy]').forEach(b => b.onclick = () => { navigator.clipboard.writeText(b.dataset.copy).then(() => toast('Nusxalandi', true)).catch(() => toast('Qo\'lda nusxalang')); });
+  };
   $('ldView').onclick = e => { const b = e.target.closest('[data-v]'); if (b) { LD.view = b.dataset.v; reload(); } };
   $('ldRange').onclick = e => { const b = e.target.closest('[data-v]'); if (b) { LD.range = b.dataset.v; reload(); } };
   $('ldSrc').onchange = e => { LD.source = e.target.value; reload(); };
