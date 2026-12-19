@@ -1155,3 +1155,10 @@ th.att-c.now { color: var(--primary); }
   .side-user .avatar, .side-user .me-name { display: none !important; }
   .side .side-user #btnLogout { width: 36px; height: 36px; color: var(--danger-strong); background: var(--danger-soft-c); border-color: transparent; }
 }
+
+/* Yon menyu pastki qismi: tugmalar qatorda to'liq kenglikda, admin — eng pastda */
+@media (min-width: 769px) {
+  .adm:not(.collapsed) .side-acts { order: -1; width: 100%; gap: 6px; }
+  .adm:not(.collapsed) .side-acts .icon-btn { flex: 1 1 0; width: auto; min-width: 0; }
+  .adm:not(.collapsed) .side-foot { gap: 10px; }
+}
